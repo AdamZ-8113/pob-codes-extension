@@ -1,5 +1,7 @@
 'use strict';
 
+const toolbar = Boolean(browser.runtime.getManifest().action);
+if (toolbar) document.getElementById('action-label').textContent = 'Toolbar';
 const form = document.querySelector('form');
 const fields = form.elements;
 const sample = document.getElementById('sample');
@@ -15,8 +17,9 @@ function preview() {
 	sample.style.cssText = `width:${size}px;height:${size}px;${vertical}:20px;${horizontal}:20px`;
 	document.getElementById('tip').textContent = floating
 		? 'Right-click the floating button on a build page to return to these settings.'
+		: toolbar ? 'Pin PoB Codes in the Chrome Extensions menu to keep it on the toolbar.'
 		: 'Firefox controls the size and position of the address bar icon.';
-	document.getElementById('shortcut').hidden = fields.tab.value === 'background';
+	document.getElementById('shortcut').hidden = (!floating && toolbar) || fields.tab.value === 'background';
 }
 
 function display(prefs) {

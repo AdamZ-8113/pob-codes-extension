@@ -1,13 +1,17 @@
 // Packaged inside the shared PoE2 converter. Use Maxroll's embedded profile only.
 const itemData = '__MAXROLL_DATA__';
 
-function readProfile() {
+async function readProfile() {
 	const marker = 'window.__remixContext = ';
 	const script = [...document.scripts].find(s => s.text.startsWith(marker))?.text;
-	// Remix removes its initial script after hydration. Copy just the public
-	// profile data into Firefox's isolated world before processing it.
+	// After hydration the inline script can disappear. Firefox exposes the page
+	// object directly, while Chrome reads the profile with a packaged function.
 	const routes = script ? JSON.parse(script.slice(marker.length, script.lastIndexOf('}') + 1)).state.loaderData
 		: window.wrappedJSObject?.__remixContext?.state?.loaderData;
+	if (!routes && browser.runtime.getManifest().action) {
+		const profile = await browser.runtime.sendMessage({ type: 'maxroll-profile', page: location.href });
+		if (profile) return profile;
+	}
 	if (!routes) throw Error('Reload this Maxroll page to load its planner data.');
 	const slug = path.split('/').filter(Boolean).at(-1);
 	const post = routes['branch-posts']?.post;
@@ -205,7 +209,7 @@ function loadouts(profile, selectedTabs) {
 }
 
 async function maxrollCode() {
-	const doc = readProfile();
+	const doc = await readProfile();
 	const data = typeof doc?.data === 'string' ? JSON.parse(doc.data) : doc?.data;
 	if (!data?.profiles?.length) throw Error('This guide has no supported Maxroll PoE2 planner or PoB export.');
 	const db = await lookups();

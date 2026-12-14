@@ -2,7 +2,7 @@
 
 ## When you visit a supported page
 
-Firefox gives PoB Codes access to Mobalytics, pobb.in, poe.ninja, Maxroll, and Solved Exile so it can recognize build URLs and display the button. It reads the build when you click. Your button and tab preferences stay in Firefox's local extension storage.
+Firefox and Chrome give PoB Codes access to Mobalytics, pobb.in, poe.ninja, Maxroll, and Solved Exile so it can recognize build URLs and display the button. It reads the build when you click. Your button and tab preferences stay in your browser's local extension storage.
 
 ## When you open a build
 
@@ -16,6 +16,8 @@ If the source already links to a PoB Codes build, the extension opens that page 
 
 A build can contain names, equipment, skills, passive choices, notes, and the source URL. **Anyone with the resulting link may be able to view the build.** Only import content you are comfortable sharing.
 
+The extension uses page content and build URLs solely to open the requested build. It does not sell this data or use it for advertising.
+
 ## Storage
 
-The extension holds a pending import in memory until the destination takes it or the 30-second handoff expires. It does not keep a build history, read the clipboard, or include analytics. Firefox may record visited URLs in browser history. The PoB Codes service handles storage of imported builds separately from the extension.
+The extension holds a pending import in memory until the destination takes it or the 30-second handoff expires. It does not keep a build history, read the clipboard, or include analytics. Your browser may record visited URLs in browser history. The PoB Codes service handles storage of imported builds separately from the extension.

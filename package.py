@@ -1,4 +1,4 @@
-"""Build the unsigned Firefox extension from local source and JSON data."""
+"""Build Firefox and Chrome extensions from local source and JSON data."""
 
 import argparse
 import base64
@@ -32,7 +32,7 @@ def pack_lookup(name):
     return base64.b64encode(compressed).decode("ascii")
 
 
-def package():
+def shared_files():
     files = {name: (SRC / name).read_bytes() for name in STATIC}
     common = "\n".join([
         "globalThis.pobCodesPlanner = async function (path) {",
@@ -47,8 +47,26 @@ def package():
     files["maxroll.js"] = (common + maxroll.replace("__MAXROLL_DATA__", pack_lookup("maxroll")) + "\n};\n").encode()
     files["PoB-LICENSE.txt"] = (ROOT / "licenses/PoB-LICENSE.txt").read_bytes()
 
+    return files
+
+
+def chrome_files(shared):
+    files = shared.copy()
     manifest = json.loads(files["manifest.json"])
-    output = ROOT / "dist" / f"PoB-Codes-{manifest['version']}.zip"
+    del manifest["browser_specific_settings"]
+    manifest["minimum_chrome_version"] = "148"  # Native browser.* namespace.
+    manifest["background"] = {"service_worker": "chrome-worker.js"}
+    manifest["icons"] = {str(size): f"icons/{size}.png" for size in (16, 32, 48, 128)}
+    manifest["action"] = manifest.pop("page_action")
+    manifest["action"].update(default_icon=manifest["icons"], default_state="disabled")
+    files["manifest.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+    for name in ["chrome-worker.js", *manifest["icons"].values()]:
+        files[name] = (SRC / name).read_bytes()
+    return files
+
+
+def package(files, name):
+    output = ROOT / "dist" / name
     output.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(output, "w") as archive:
         for name, data in files.items():
@@ -62,9 +80,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test", action="store_true", help="Run offline tests on the packaged files")
     args = parser.parse_args()
-    output = package()
-    if args.test:
-        with tempfile.TemporaryDirectory(prefix="pob-codes-test-") as dest:
-            with zipfile.ZipFile(output) as archive:
-                archive.extractall(dest)
-            subprocess.run(["node", "--test", ROOT / "tests/import.test.mjs"], cwd=dest, check=True)
+    shared = shared_files()
+    version = json.loads(shared["manifest.json"])["version"]
+    for name, files in [("Firefox", shared), ("Chrome", chrome_files(shared))]:
+        output = package(files, f"PoB-Codes-{name}-{version}.zip")
+        if args.test:
+            with tempfile.TemporaryDirectory(prefix="pob-codes-test-") as dest:
+                with zipfile.ZipFile(output) as archive:
+                    archive.extractall(dest)
+                subprocess.run(["node", "--test", ROOT / "tests/import.test.mjs"], cwd=dest, check=True)

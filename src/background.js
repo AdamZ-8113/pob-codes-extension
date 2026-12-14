@@ -3,7 +3,9 @@
 const home = 'https://pob.codes/';
 const pending = new Map();
 const working = new Set();
-const sites = browser.runtime.getManifest().host_permissions;
+const manifest = browser.runtime.getManifest();
+const sites = manifest.host_permissions;
+const firefox = Boolean(manifest.page_action);
 const logo = fetch(browser.runtime.getURL('pobfavicon.svg')).then(response => response.text());
 
 function buildPage(url) {
@@ -21,13 +23,18 @@ function buildPage(url) {
 	}
 }
 
+function showAction(tabId, visible) {
+	if (firefox) return visible ? browser.pageAction.show(tabId) : browser.pageAction.hide(tabId);
+	return visible ? browser.action.enable(tabId) : browser.action.disable(tabId);
+}
+
 async function updateButton(tab) {
 	if (tab.discarded || !tab.url) return;
 	const prefs = buildPage(tab.url) ? await readPreferences() : null;
 	const addressBar = prefs?.placement === 'address';
 	const floating = addressBar ? null : prefs;
 	await Promise.all([
-		addressBar ? browser.pageAction.show(tab.id) : browser.pageAction.hide(tab.id),
+		showAction(tab.id, addressBar),
 		browser.scripting.executeScript({
 			target: { tabId: tab.id }, func: setFloatingButton, args: [tab.url, floating, floating ? await logo : null]
 		})
@@ -35,9 +42,14 @@ async function updateButton(tab) {
 }
 
 // Route changes within a site can reuse the same document and tab.
-browser.tabs.onUpdated.addListener((id, change, tab) => {
-	if (change.url || change.status === 'complete') updateButton(tab).catch(() => {});
-}, { urls: sites, properties: ['url', 'status'] });
+function onTabUpdated(id, change, tab) {
+	if (!change.url && change.status !== 'complete') return;
+	// Chrome has no URL filter for this event. Ignore tabs outside our host permissions.
+	if (!tab.url || !sites.some(site => tab.url.startsWith(site.slice(0, -1)))) return;
+	updateButton(tab).catch(() => {});
+}
+if (firefox) browser.tabs.onUpdated.addListener(onTabUpdated, { urls: sites, properties: ['url', 'status'] });
+else browser.tabs.onUpdated.addListener(onTabUpdated);
 
 async function refreshButtons() {
 	const tabs = await browser.tabs.query({ url: sites });
@@ -49,7 +61,7 @@ browser.storage.local.onChanged.addListener(refreshButtons);
 
 // The web API accepts requests from pob.codes. Hand off to the one destination
 // tab using a short-lived nonce. Keep the build out of URLs and disk storage.
-browser.runtime.onMessage.addListener((message, sender) => {
+function handleMessage(message, sender) {
 	if (sender.frameId !== 0 || !sender.tab) return;
 	if (buildPage(sender.url)) {
 		if (message?.type === 'options') return browser.runtime.openOptionsPage();
@@ -63,6 +75,14 @@ browser.runtime.onMessage.addListener((message, sender) => {
 		if (sender.tab?.id !== tab.id || !pending.delete(message.key)) return;
 		return job.payload;
 	});
+}
+
+// The callback form keeps the channel open on Chrome versions without Promise replies.
+browser.runtime.onMessage.addListener((message, sender, respond) => {
+	const result = handleMessage(message, sender);
+	if (!result) return;
+	Promise.resolve(result).then(value => respond(value ?? null), () => respond(null));
+	return true;
 });
 
 async function openBuild(tab, payload, background) {
@@ -115,7 +135,8 @@ async function importBuild(tab, forceBackground) {
 	}
 }
 
-browser.pageAction.onClicked.addListener((tab, click) => {
+if (firefox) browser.pageAction.onClicked.addListener((tab, click) => {
 	const background = click.button === 1 || click.modifiers.some(key => key === 'Ctrl' || key === 'Command');
 	return importBuild(tab, background);
 });
+else browser.action.onClicked.addListener(tab => importBuild(tab, false));

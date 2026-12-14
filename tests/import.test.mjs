@@ -1,4 +1,4 @@
-// Run against the extracted Firefox package with python package.py --test.
+// Run against the extracted package with python package.py --test.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -30,7 +30,8 @@ async function convert(url, text, file) {
 }
 
 test('manifest scripts and local assets are present', () => {
-	const scripts = [...manifest.background.scripts, ...manifest.content_scripts.flatMap(s => s.js),
+	const background = manifest.background.scripts || [manifest.background.service_worker, 'preferences.js', 'button.js', 'background.js'];
+	const scripts = [...background, ...manifest.content_scripts.flatMap(s => s.js),
 		'options.js', 'source.js', 'planner.js', 'maxroll.js'];
 	for (const file of scripts) new vm.Script(read(file), { filename: file });
 	for (const file of [manifest.options_ui.page, ...Object.values(manifest.icons), 'options.css', 'PoB-LICENSE.txt']) {
@@ -112,4 +113,41 @@ test('the destination posts the code once and navigates directly to the returned
 	};
 	await vm.runInNewContext(read('destination.js'), context);
 	assert.deepEqual(calls, [['https://api.pob.codes/pob', 'POST', code, 'omit'], 'https://pob.codes/b/example']);
+});
+
+test('browser action opens a new tab and hands the export to that tab once', async () => {
+	const tab = { id: 7, index: 1, windowId: 2, active: true, url: 'https://pobb.in/example' };
+	const listeners = [];
+	const event = { addListener() {} };
+	let click, destination;
+	const action = { onClicked: { addListener(fn) { click = fn; } } };
+	const browser = {
+		runtime: {
+			getManifest: () => manifest, getURL: path => path, onInstalled: event, onStartup: event,
+			onMessage: { addListener(fn) { listeners.push(fn); } }
+		},
+		storage: { local: { onChanged: event, get: async defaults => defaults } },
+		tabs: {
+			onUpdated: event, get: async () => tab,
+			create: async options => (destination = { ...options, id: 8 })
+		},
+		scripting: { executeScript: async () => [{ result: { page: tab.url, payload: code } }] },
+		...(manifest.page_action ? { pageAction: action } : { action })
+	};
+	const context = vm.createContext({
+		browser, crypto, URL, setTimeout() {}, fetch: async file => new Response(read(file)),
+		importScripts: (...files) => files.forEach(file => vm.runInContext(read(file), context))
+	});
+	context.importScripts(...(manifest.background.scripts || [manifest.background.service_worker]));
+	await click(tab, manifest.page_action ? { button: 0, modifiers: ['Ctrl'] } : undefined);
+	assert.equal(destination.active, !manifest.page_action);
+	assert.equal(destination.openerTabId, tab.id);
+	assert.match(destination.url, /^https:\/\/pob\.codes\/#pob-import-[a-f0-9-]{36}$/);
+	const request = { type: 'take-build', key: new URL(destination.url).hash.slice(1) };
+	const take = id => new Promise(resolve => {
+		const sender = { frameId: 0, tab: { id }, url: destination.url };
+		if (!listeners.some(fn => fn(request, sender, resolve) === true)) resolve(null);
+	});
+	assert.equal(await take(destination.id), code);
+	assert.equal(await take(destination.id), null);
 });

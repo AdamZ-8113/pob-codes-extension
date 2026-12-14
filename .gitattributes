@@ -3,3 +3,4 @@
 data/*.json linguist-generated=true
 *.zip binary
 *.xpi binary
+*.png binary

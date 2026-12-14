@@ -1,10 +1,41 @@
 <img src="src/pobfavicon.svg" width="64" height="64" align="right" alt="PoB Codes logo">
 
-# PoB Codes for Firefox
+# PoB Codes for Firefox and Chrome
 
 Open a Path of Exile build on [pob.codes](https://pob.codes/) in one click. Visit a supported build, click the PoB Codes icon, and the build opens in a new tab. There is no copy and paste step.
 
-**Firefox 140 or later** is required. This repository contains the extension source. The build produced here is unsigned and intended for local testing.
+## Installation
+
+Choose [Firefox](#firefox) or [Google Chrome](#google-chrome) on desktop. Each browser has its own package. GitHub's **Code > Download ZIP** contains the source code. If you only have the source, [create the browser packages](CONTRIBUTING.md#package-the-extension) first.
+
+### Firefox
+
+Firefox 140 or later requires a [Mozilla signature](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) to keep the extension installed after a restart.
+
+**Permanent install with a signed `.xpi`**
+
+1. Download the Mozilla-signed PoB Codes `.xpi` from the publisher when available.
+2. Open `about:addons` in Firefox. Click the gear icon and choose **Install Add-on From File**.
+3. Select the `.xpi`, review the requested permissions, and click **Add**.
+
+**Try the unsigned preview**
+
+1. Keep the packaged `PoB-Codes-Firefox-1.2.1.zip` compressed.
+2. Open `about:debugging#/runtime/this-firefox` and click **Load Temporary Add-on**.
+3. Select the Firefox ZIP. Firefox [removes this temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) when you restart it.
+
+### Google Chrome
+
+Use desktop Chrome 148 or later. For a [manual installation](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) you will need Developer mode.
+
+1. Extract `PoB-Codes-Chrome-1.2.1.zip` into a folder you plan to keep.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the extracted folder containing `manifest.json`.
+4. Keep that folder in place. To update manually, replace its contents with the new Chrome package and click **Reload** on the PoB Codes card.
+
+### Open your first build
+
+Open a [supported build](#supported-sites) and click the PoB Codes icon in the bottom-right corner. A new tab should open directly on the build. If the icon is missing, check site access in `about:addons` (Firefox) or `chrome://extensions` (Chrome) and reload the build page.
 
 ## Supported sites
 
@@ -21,35 +52,18 @@ When a guide uses its own planner, the extension can create a PoE2 build locally
 ## Controls
 
 - Click the **48 px** button in the bottom-right corner of the page to open a build.
-- Right-click the floating button to change its corner, resize it from 32 to 96 px, or move it to the address bar. You can also access settings through PoB Codes in Firefox's Add-ons Manager.
-- To keep reading the guide, middle-click or Ctrl-click (Command-click on macOS). You can make background tabs the default in settings.
+- Right-click the floating button to change its corner, resize it from 32 to 96 px, or switch to the Firefox address bar or Chrome toolbar. In Chrome, pin PoB Codes from the Extensions menu to keep the toolbar icon visible.
+- To keep reading the guide, middle-click or Ctrl-click the floating button (Command-click on macOS). You can make background tabs the default in settings.
 
 ## Privacy
 
 Clicking the button can send the build or a supported share link to PoB Codes to create a shareable page. Review the [data and permissions](PRIVACY.md) before importing a private build.
 
-## Build and test
+## Help and feedback
 
-Use Python 3.10+ and Node.js 22+ with their standard libraries. The reference build uses Python 3.14.2 and Node.js 24.22.2. No package installation, network access, or separate Path of Building checkout is needed to build.
+[Report a problem](https://github.com/AdamZ-8113/pob-codes-extension/issues) with your browser and extension versions, the site, and what happened. Share only public examples. Leave private build codes and account details out of issues.
 
-```sh
-python package.py --test
-```
-
-This creates `dist/PoB-Codes-1.2.0.zip` and runs offline tests against the files inside it. Run `python package.py` to build only. The version comes from [manifest.json](src/manifest.json).
-
-To try the build in Firefox, open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, and choose the ZIP in `dist/`. Grant access to the supported sites you want to use. Firefox removes [temporary add-ons](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) when it restarts. The GitHub source ZIP has a different layout and cannot be loaded directly.
-
-## Contributing
-
-[Report a problem](https://github.com/AdamZ-8113/pob-codes-extension/issues) with the site, browser and extension versions, what you expected, and what happened. Share only public examples. Leave private build codes and account details out of issues.
-
-- [background.js](src/background.js) handles supported URLs, button placement and the handoff to the new tab.
-- [source.js](src/source.js) reads and validates the export. [poe2.js](src/poe2.js) and [maxroll.js](src/maxroll.js) handle planner conversions.
-- [destination.js](src/destination.js) imports the payload and navigates to the resulting build.
-- [package.py](package.py) assembles the converter scripts with the [game data](data/README.md) and packages the extension.
-
-For changes to a site integration, add a small synthetic example to [the tests](tests/import.test.mjs) and run the command above.
+For development and testing, see [Contributing](CONTRIBUTING.md).
 
 ## License and credits
 

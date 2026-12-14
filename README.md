@@ -2,7 +2,9 @@
 
 # PoB Codes for Firefox and Chrome
 
-Open a Path of Exile build on [pob.codes](https://pob.codes/) in one click. Visit a supported build, click the PoB Codes icon, and the build opens in a new tab. There is no copy and paste step.
+Click the PoB Codes icon on a supported Path of Exile build. The extension checks the export or converts a supported PoE2 planner into a Path of Building build locally, then opens the result on [pob.codes](https://pob.codes/) in a new tab.
+
+**Before you import**, remember that an export or source link can be sent to PoB Codes to create a shareable build page. See [what the extension reads and shares](PRIVACY.md).
 
 ## Installation
 
@@ -57,7 +59,7 @@ When a guide uses its own planner, the extension can create a PoE2 build locally
 
 ## Privacy
 
-Clicking the button can send the build or a supported share link to PoB Codes to create a shareable page. Review the [data and permissions](PRIVACY.md) before importing a private build.
+The extension reads build content when you click. Your button and tab preferences stay in your browser. Read the [privacy policy](PRIVACY.md) for details on data handling and [Chrome Limited Use](PRIVACY.md#chrome-limited-use).
 
 ## Help and feedback
 

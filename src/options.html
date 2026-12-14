@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width,initial-scale=1">
+	<title>PoB Codes settings</title>
+	<link rel="icon" href="pobfavicon.svg">
+	<link rel="stylesheet" href="options.css">
+	<script defer src="preferences.js"></script>
+	<script defer src="options.js"></script>
+</head>
+<body>
+<main>
+	<header>
+		<img src="pobfavicon.svg" width="52" height="52" alt="">
+		<div><h1>PoB Codes</h1><p>Firefox extension settings</p></div>
+		<span id="saved" role="status">Changes save automatically</span>
+		<button id="reset" type="button">Reset defaults</button>
+	</header>
+	<div class="layout">
+		<form autocomplete="off">
+			<fieldset>
+				<legend>Button location</legend>
+				<div class="choices">
+					<label><input type="radio" name="placement" value="floating"><span>Floating button</span></label>
+					<label><input type="radio" name="placement" value="address"><span>Address bar</span></label>
+				</div>
+			</fieldset>
+			<fieldset id="corners">
+				<legend>Corner</legend>
+				<div class="choices">
+					<label><input type="radio" name="corner" value="top-left"><span><i aria-hidden="true">↖</i>Top left</span></label>
+					<label><input type="radio" name="corner" value="top-right"><span>Top right<i aria-hidden="true">↗</i></span></label>
+					<label><input type="radio" name="corner" value="bottom-left"><span><i aria-hidden="true">↙</i>Bottom left</span></label>
+					<label><input type="radio" name="corner" value="bottom-right"><span>Bottom right<i aria-hidden="true">↘</i></span></label>
+				</div>
+			</fieldset>
+			<div id="scale">
+				<label for="size">Button size</label>
+				<output for="size" id="pixels"></output>
+				<input type="range" id="size" name="size" min="32" max="96" step="4">
+			</div>
+			<fieldset>
+				<legend>When a build opens</legend>
+				<div class="choices">
+					<label><input type="radio" name="tab" value="active"><span>Switch to new tab</span></label>
+					<label><input type="radio" name="tab" value="background"><span>Open in background</span></label>
+				</div>
+			</fieldset>
+		</form>
+		<aside>
+			<h2>Live preview</h2>
+			<div class="preview" aria-hidden="true">
+				<div class="bar"><b>‹</b><b>›</b><div>poe.ninja<img src="pobfavicon.svg" alt=""></div></div>
+				<div class="viewport">
+					<svg viewBox="0 0 340 260" fill="none" stroke="#486679" stroke-width="2">
+						<defs>
+							<g id="branch">
+								<path d="M0 0V-65L-42-107H-90M0-65L42-107H90M-42-107V-148" fill="none"/>
+								<circle cy="-65" r="8"/><circle cx="-42" cy="-107" r="6"/><circle cx="42" cy="-107" r="6"/>
+								<circle cx="90" cy="-107" r="11"/><circle cx="-90" cy="-107" r="11"/>
+							</g>
+						</defs>
+						<g transform="translate(170 130)" fill="#172831">
+							<circle r="65" fill="none"/><circle r="140" fill="none"/>
+							<use href="#branch"/><use href="#branch" transform="rotate(90)"/>
+							<use href="#branch" transform="rotate(180)"/><use href="#branch" transform="rotate(270)"/>
+							<g stroke="#c5a15a" fill="#3c3322">
+								<path d="M-90-107H-42L0-65A65 65 0 0 1 65 0L107 42V90M0-65V0" fill="none"/>
+								<circle cx="-90" cy="-107" r="11"/><circle cx="-42" cy="-107" r="6"/><circle cy="-65" r="8"/>
+								<circle cx="65" r="8"/><circle cx="107" cy="42" r="6"/><circle cx="107" cy="90" r="11"/>
+								<circle r="24"/><path d="M0-14L10 0 0 14-10 0Z" fill="#e6bb62"/>
+							</g>
+						</g>
+					</svg>
+					<img id="sample" src="pobfavicon.svg" alt="">
+				</div>
+			</div>
+			<p id="tip"></p>
+			<p id="shortcut">Ctrl-click or middle-click a button to open a build in the background.</p>
+		</aside>
+	</div>
+</main>
+</body>
+</html>

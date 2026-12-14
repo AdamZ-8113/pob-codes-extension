@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "PoB Codes",
+  "version": "1.2.0",
+  "description": "Open a Path of Exile build from Mobalytics, pobb.in, poe.ninja, Maxroll or Solved Exile on pob.codes with one click.",
+  "homepage_url": "https://pob.codes/",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "open-build@pob.codes",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["websiteContent", "browsingActivity"]
+      }
+    }
+  },
+  "icons": { "16": "pobfavicon.svg", "32": "pobfavicon.svg", "48": "pobfavicon.svg", "96": "pobfavicon.svg" },
+  "permissions": ["scripting", "storage"],
+  "host_permissions": [
+    "https://mobalytics.gg/*",
+    "https://pobb.in/*",
+    "https://poe.ninja/*",
+    "https://maxroll.gg/*",
+    "https://app.solvedexile.com/*"
+  ],
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "scripts": ["preferences.js", "button.js", "background.js"] },
+  "page_action": {
+    "default_icon": "pobfavicon.svg",
+    "default_title": "Open this build in PoB Codes"
+  },
+  "content_scripts": [{
+    "matches": ["https://pob.codes/"],
+    "js": ["destination.js"],
+    "run_at": "document_start"
+  }]
+}

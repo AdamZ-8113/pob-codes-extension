@@ -8,7 +8,7 @@ Use Python 3.10+ and Node.js 22+. The reference build uses Python 3.14.2 and Nod
 2. Open a terminal in the folder containing `package.py`.
 3. Run `python package.py`. If your system uses `python3`, run `python3 package.py` instead.
 
-The command creates `PoB-Codes-Firefox-1.2.1.zip` and `PoB-Codes-Chrome-1.2.1.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
+The command creates `PoB-Codes-Firefox-1.2.2.zip` and `PoB-Codes-Chrome-1.2.2.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
 
 Packaging works offline with the checked-in lookup tables. A separate Path of Building checkout is only needed to [refresh the game data](data/README.md).
 

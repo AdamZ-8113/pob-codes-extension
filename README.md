@@ -22,7 +22,7 @@ Firefox 140 or later requires a [Mozilla signature](https://extensionworkshop.co
 
 **Try the unsigned preview**
 
-1. Keep the packaged `PoB-Codes-Firefox-1.2.1.zip` compressed.
+1. Keep the packaged `PoB-Codes-Firefox-1.2.2.zip` compressed.
 2. Open `about:debugging#/runtime/this-firefox` and click **Load Temporary Add-on**.
 3. Select the Firefox ZIP. Firefox [removes this temporary installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) when you restart it.
 
@@ -30,7 +30,7 @@ Firefox 140 or later requires a [Mozilla signature](https://extensionworkshop.co
 
 Use desktop Chrome 148 or later. For a [manual installation](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) you will need Developer mode.
 
-1. Extract `PoB-Codes-Chrome-1.2.1.zip` into a folder you plan to keep.
+1. Extract `PoB-Codes-Chrome-1.2.2.zip` into a folder you plan to keep.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder containing `manifest.json`.
 4. Keep that folder in place. To update manually, replace its contents with the new Chrome package and click **Reload** on the PoB Codes card.

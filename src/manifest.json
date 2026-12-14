@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PoB Codes",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Open a Path of Exile build from Mobalytics, pobb.in, poe.ninja, Maxroll or Solved Exile on pob.codes with one click.",
   "homepage_url": "https://pob.codes/",
   "browser_specific_settings": {

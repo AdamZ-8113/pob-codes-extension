@@ -1,7 +1,11 @@
 'use strict';
 
 const toolbar = Boolean(browser.runtime.getManifest().action);
-if (toolbar) document.getElementById('action-label').textContent = 'Toolbar';
+if (toolbar) {
+	document.getElementById('action-label').textContent = 'Toolbar';
+	const url = document.querySelector('.url');
+	url.after(url.querySelector('img'));
+}
 const form = document.querySelector('form');
 const fields = form.elements;
 const sample = document.getElementById('sample');

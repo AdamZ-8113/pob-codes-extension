@@ -241,8 +241,11 @@ test('Solved Exile compresses and validates native XML for both games', async ()
 			return selector.includes('share-popover') || selector.includes('desk-share-button') ? expanded : null;
 		}
 	};
+	class StreamBytes extends Uint8Array {
+		subarray() { throw Error('Firefox denied cross-world buffer constructor access'); }
+	}
 	const readXml = xml => extract('https://app.solvedexile.com/poe2', document, undefined, undefined,
-		{ browser: { runtime: { sendMessage: async () => xml } } });
+		{ Uint8Array: StreamBytes, browser: { runtime: { sendMessage: async () => xml } } });
 	for (const tag of ['PathOfBuilding', 'PathOfBuilding2']) {
 		const xml = '<' + tag + '><Build level="90"/></' + tag + '>';
 		const result = await readXml(xml);
@@ -343,82 +346,84 @@ test('browser action opens a new tab and hands the export to that tab once', asy
 });
 
 test('only the matching homepage can request a temporary guide tab and receive its code', async () => {
-		const url = 'https://mobalytics.gg/poe-2/builds/example';
-		let connect, start, next, current = url;
-		const sent = [], removed = [], created = [];
-		const browser = {
-			runtime: { onConnect: { addListener(fn) { connect = fn; } } },
-			tabs: {
-				create: async options => { created.push(options); return { id: 7 }; },
-				get: async () => ({ status: 'complete', url: current }),
-				remove: async id => removed.push(id)
-			},
-			scripting: { async executeScript(options) {
-				assert.equal(options.target.tabId, 7);
-				if (options.files?.[0] === 'source.js') return [{ result: { page: current, payload: current.includes('/poe/') ? 'https://pobb.in/example' : code } }];
-				if (options.files) return [];
-				if (!options.args) return [{ result: true }];
-				assert.equal(options.args[0].variant, '3');
-				if (next) current = next;
-				return [{ result: { code } }];
-			} }
-		};
-		background(browser);
-		const port = {
-			name: 'local-guide', onDisconnect: { addListener() {} },
-			onMessage: { addListener(fn) { start = fn; } }, postMessage(reply) { sent.push(reply); }
-		};
-		const sender = { frameId: 0, tab: { id: 4, windowId: 3 }, url: home };
-		connect({ ...port, sender: { ...sender, url: localPackage ? 'https://pob.codes/' : 'http://localhost:3000/' } });
-		connect({ ...port, sender: { ...sender, url: home + 'b/example' } });
-		connect({ ...port, sender: { ...sender, frameId: 1 } });
-		connect({ ...port, sender: { ...sender, url: 'http://localhost:8000/' } });
-		assert.equal(start, undefined);
-		connect({ ...port, sender });
-		await start({ url: 'https://mobalytics.gg/account' });
-		assert.equal(created.length, 0);
-		assert.match(sent.pop().error, /Unsupported/);
-		connect({ ...port, sender });
-		await start({ url, variant: '3' });
-		await start({ url, variant: '3' });
-		assert.equal(created.length, 1);
-		assert.equal(created[0].active, false);
-		assert.equal(created[0].url, url);
-		assert.deepEqual(removed, [7]);
-		assert.deepEqual(structuredClone(sent), [{ code }]);
-		connect({ ...port, sender });
-		next = url + '-another';
-		await start({ url, variant: '3' });
-		assert.ok(sent.pop().error);
-		assert.deepEqual(removed, [7]);
-		current = 'https://mobalytics.gg/poe/builds/example';
-		connect({ ...port, sender });
-		await start({ url: current });
-		assert.equal(sent.pop().code, 'https://pobb.in/example');
-		assert.deepEqual(removed, [7, 7]);
+	const url = 'https://mobalytics.gg/poe-2/builds/example';
+	let connect, start, next, current = url;
+	const sent = [], removed = [], created = [];
+	const browser = {
+		runtime: { onConnect: { addListener(fn) { connect = fn; } } },
+		tabs: {
+			create: async options => { created.push(options); return { id: 7 }; },
+			get: async () => ({ status: 'complete', url: current }),
+			remove: async id => removed.push(id)
+		},
+		scripting: { async executeScript(options) {
+			assert.equal(options.target.tabId, 7);
+			if (options.files?.[0] === 'source.js') return [{ result: { page: current, payload: current.includes('/poe/') ? 'https://pobb.in/example' : code } }];
+			if (options.files) return [];
+			if (!options.args) return [{ result: true }];
+			assert.equal(options.args[0].variant, '3');
+			if (next) current = next;
+			return [{ result: { code } }];
+		} }
+	};
+	background(browser);
+	const port = {
+		name: 'local-guide', onDisconnect: { addListener() {} },
+		onMessage: { addListener(fn) { start = fn; } }, postMessage(reply) { sent.push(reply); }
+	};
+	const sender = { frameId: 0, tab: { id: 4, windowId: 3 }, url: home };
+	connect({ ...port, sender: { ...sender, url: localPackage ? 'https://pob.codes/' : 'http://localhost:3000/' } });
+	connect({ ...port, sender: { ...sender, url: home + 'b/example' } });
+	connect({ ...port, sender: { ...sender, frameId: 1 } });
+	connect({ ...port, sender: { ...sender, url: 'http://localhost:8000/' } });
+	assert.equal(start, undefined);
+	connect({ ...port, sender });
+	await start({ url: 'https://mobalytics.gg/account' });
+	assert.equal(created.length, 0);
+	assert.match(sent.pop().error, /Unsupported/);
+	connect({ ...port, sender });
+	await start({ url, variant: '3' });
+	await start({ url, variant: '3' });
+	assert.equal(created.length, 1);
+	assert.equal(created[0].active, false);
+	assert.equal(created[0].url, url);
+	assert.deepEqual(removed, [7]);
+	assert.deepEqual(structuredClone(sent), [{ code }]);
+	connect({ ...port, sender });
+	next = url + '-another';
+	await start({ url, variant: '3' });
+	assert.ok(sent.pop().error);
+	assert.deepEqual(removed, [7]);
+	current = 'https://mobalytics.gg/poe/builds/example';
+	connect({ ...port, sender });
+	await start({ url: current });
+	assert.equal(sent.pop().code, 'https://pobb.in/example');
+	assert.deepEqual(removed, [7, 7]);
+});
+
+test('only public share URLs can use the same button scripts from the form', async () => {
+	const calls = [];
+	let url;
+	const context = background({
+		tabs: { get: async () => ({ id: 7, status: 'complete', url }) },
+		scripting: { executeScript: async options => {
+			calls.push(options.files.join(','));
+			return [{ result: { page: url, payload: code } }];
+		} }
 	});
-	test('only public share URLs can use the same button scripts from the form', async () => {
-		const calls = [];
-		let url;
-		const context = background({
-			tabs: { get: async () => ({ id: 7, status: 'complete', url }) },
-			scripting: { executeScript: async options => {
-				calls.push(options.files.join(','));
-				return [{ result: { page: url, payload: code } }];
-			} }
-		});
-		for (const invalid of ['https://app.solvedexile.com/poe2', 'https://pobb.in/account',
-			'https://maxroll.gg/poe2/planner/community-builds', 'https://poe.ninja/settings']) {
-			assert.equal(context.localGuidePage(invalid), false);
-		}
-		for (url of ['https://maxroll.gg/poe2/planner/test', 'https://maxroll.gg/poe/build-guides/test',
-			'https://pobb.in/~user/test', 'https://poe.ninja/poe2/builds/league/character/account/name?snapshot=day-2']) {
-			assert.ok(context.localGuidePage(url));
-			const result = await context.readLocalGuide(7, { url }, () => false);
-			assert.equal(result.code, code);
-		}
-		assert.deepEqual(calls, ['maxroll.js,source.js', 'source.js', 'source.js', 'source.js']);
-	});
+	for (const invalid of ['https://app.solvedexile.com/poe2', 'https://pobb.in/account',
+		'https://maxroll.gg/poe2/planner/community-builds', 'https://poe.ninja/settings']) {
+		assert.equal(context.localGuidePage(invalid), false);
+	}
+	for (url of ['https://maxroll.gg/poe2/planner/test', 'https://maxroll.gg/poe/build-guides/test',
+		'https://pobb.in/~user/test', 'https://poe.ninja/poe2/builds/league/character/account/name?snapshot=day-2']) {
+		assert.ok(context.localGuidePage(url));
+		const result = await context.readLocalGuide(7, { url }, () => false);
+		assert.equal(result.code, code);
+	}
+	assert.deepEqual(calls, ['maxroll.js,source.js', 'source.js', 'source.js', 'source.js']);
+});
+
 if (!localPackage) {
 	test('store package does not register a localhost content script', () => {
 		assert.deepEqual(manifest.content_scripts.flatMap(s => s.matches), ['https://pob.codes/']);
@@ -485,4 +490,25 @@ test('Mobalytics verification needs user action and a missing guide fails prompt
 	await readGuide();
 	assert.equal(notified, 1);
 	assert.equal(activated, 1);
+});
+
+test('only Firefox activates a stalled Solved Exile planner, once and only for the original share', async () => {
+	const url = 'https://app.solvedexile.com/b/example';
+	const planner = 'https://app.solvedexile.com/poe2#b=example';
+	let activated = 0, time = 0;
+	const context = background({
+		tabs: { get: async () => ({ id: 7, url: planner, status: 'complete' }),
+			update: async (id, props) => { assert.equal(id, 7); assert.equal(props.active, true); activated++; } },
+		scripting: { executeScript: async ({ files, func, args }) => files
+			? [{ result: { page: planner, payload: code } }] : [{ result: func(...args) }] }
+	});
+	Object.assign(context, {
+		Date: { now: () => time }, setTimeout(fn) { time += 1000; fn(); },
+		location: new URL(planner), performance: { getEntriesByType: () => [{ name: url }] },
+		document: { querySelector: () => time >= 7000 }
+	});
+	assert.equal((await context.readLocalGuide(7, { url }, () => time > 8000)).code, code);
+	assert.equal(activated, manifest.page_action ? 1 : 0);
+	context.location.hash = '#b=unrelated';
+	assert.equal(await context.solvedPage({ id: 7, url: context.location.href }, { url }, false), false);
 });

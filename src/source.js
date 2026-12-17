@@ -155,9 +155,11 @@
 					throw Error('Solved Exile did not generate a PoB XML export.');
 				}
 				const stream = new Blob([xml]).stream().pipeThrough(new CompressionStream('deflate'));
-				const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+				// As in the PoE2 converter, slice a local copy. Firefox can deny
+				// access to a stream buffer's constructor across script worlds.
+				const bytes = Array.from(new Uint8Array(await new Response(stream).arrayBuffer()));
 				let binary = '';
-				for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+				for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.slice(i, i + 8192));
 				return btoa(binary).replaceAll('+', '-').replaceAll('/', '_');
 			}
 			toggle = await expand('build-export-toggle-code');

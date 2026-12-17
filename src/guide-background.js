@@ -25,6 +25,7 @@ async function solvedPage(tab, request, ready) {
 		func: (url, ready) => {
 			const navigation = performance.getEntriesByType('navigation')[0]?.name;
 			const id = url.split('/').at(-1);
+			if (location.hash.startsWith('#b=') && location.hash !== '#b=' + id) return false;
 			if (navigation !== url && !['poe1', 'poe2'].some(game => navigation === location.origin + '/' + game + '#b=' + id)) return false;
 			return !ready || Boolean(document.querySelector('[data-testid="shared-guide-banner"]') &&
 				document.querySelector('[data-testid="desk-share-button"]:enabled'));
@@ -45,7 +46,7 @@ function selectLocalVariant(request) {
 
 async function readLocalGuide(tabId, request, cancelled, onWaiting) {
 	const target = { tabId };
-	let waiting = false;
+	let waiting = false, activatedPlanner = false;
 	const opened = Date.now();
 	while (!cancelled()) {
 		const tab = await browser.tabs.get(tabId);
@@ -58,6 +59,13 @@ async function readLocalGuide(tabId, request, cancelled, onWaiting) {
 		}
 		if (solved || !request.url.startsWith('https://mobalytics.gg/')) {
 			const ready = solved ? !initial && await solvedPage(tab, request, true) : matches && tab.status === 'complete';
+			// Firefox can suspend Solved Exile's calculation until the planner
+			// becomes visible. Only activate our own, still-matching share once.
+			if (solved && firefox && !ready && !activatedPlanner && !tab.active && tab.status === 'complete' &&
+				Date.now() - opened >= 4000 && await solvedPage(tab, request, false) && !cancelled()) {
+				activatedPlanner = true;
+				await browser.tabs.update(tabId, { active: true });
+			}
 			if (ready && !cancelled()) {
 				const files = sourceFiles(new URL(request.url));
 				const [frame] = await browser.scripting.executeScript({ target, files });

@@ -6,7 +6,7 @@ Firefox and Chrome give PoB Codes access to Mobalytics, pobb.in, poe.ninja, Maxr
 
 ## When you submit a URL on pob.codes
 
-Clicking **Open Build** or pressing Enter lets the extension check the submitted field and tell the homepage its version. Pasting alone does not open a tab. For a supported build link the extension opens a temporary background tab using your browser. The source website receives a regular visit, including any cookies your browser normally sends. The tab may come to the front for verification. Complete that step directly on the source website.
+Clicking **Open Build** or pressing Enter lets the extension check the submitted field and tell the homepage its version. Pasting alone does not open a tab. For a supported build link the extension opens a temporary background tab using your browser. The source website receives a regular visit, including any cookies your browser normally sends. The tab may come to the front for verification or so Firefox can finish loading a Solved Exile planner. Complete any verification directly on the source website.
 
 The extension returns the requested build export or supported link to the homepage. The export may include guide text, a source URL and selected variant. The extension does not send the full page, cookies or verification responses to PoB Codes. It closes the temporary tab on completion, cancellation or timeout if it still shows the requested build. The browser may keep the visit in its history.
 

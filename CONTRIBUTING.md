@@ -8,9 +8,40 @@ Use Python 3.10+ and Node.js 22+. The reference build uses Python 3.14.2 and Nod
 2. Open a terminal in the folder containing `package.py`.
 3. Run `python package.py`. If your system uses `python3`, run `python3 package.py` instead.
 
-The command creates `PoB-Codes-Firefox-1.2.2.zip` and `PoB-Codes-Chrome-1.2.2.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
+The command creates `PoB-Codes-Firefox-1.3.0.zip`, `PoB-Codes-Chrome-1.3.0.zip`, `Chrome-unpacked-1.3.0/` and `PoB-Codes-Firefox-Source-1.3.0.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
 
 Packaging works offline with the checked-in lookup tables. A separate Path of Building checkout is only needed to [refresh the game data](data/README.md).
+
+### Local button and URL tests
+
+Run `python package.py --local --test` for separate **PoB Codes (Local)** packages.
+Load the unpacked `dist/PoB-Codes-Chrome-1.3.0-local/` folder in Chrome or the
+`dist/PoB-Codes-Firefox-1.3.0-local.zip` temporary add-on in Firefox.
+Disable the store copy while testing so the two buttons do not overlap.
+Refresh `http://localhost:3000/`, paste a supported public build URL and click
+**Open Build** or press Enter. The extension opens the requested build in a
+temporary tab. Complete browser verification there if prompted. The local
+button opens the same localhost viewer and uses the Worker on port 8787.
+Compare the same selected variant on each path. A shared URL can only
+recreate saved changes. Use the button for unsaved edits in Solved Exile.
+
+After rebuilding, reload the local extension and refresh localhost.
+Import a PoE2 Mobalytics guide again to get the updated build. The converter
+includes authored notes from linked guide sections and variants in PoB Notes.
+It skips comments and unlinked widgets, and marks text shortened at 96 KiB.
+The viewer uses the level and ascendancy on each marked tree for its local
+estimate. When the guide has several skills, the converter prefers a named
+attack or spell and then the group with the most supports. If a unique is
+missing from the lookup table, only a matching name and item level in the
+guide's embedded PoB can supply it.
+
+For Maxroll, compare the same named stage and notes on both import paths. Check the
+main skill and each skill's weapon set. Enabling a warcry on both sets can
+change damage even when the gear and passive tree match.
+
+The test packages accept the development and test homepages on localhost or
+127.0.0.1 at ports 3000 and 3001. Do not submit them to either store.
+The standard packages accept imports only from the https://pob.codes/ homepage.
 
 ## Run the tests
 
@@ -19,6 +50,7 @@ Run `python package.py --test` to rebuild both ZIPs and run the offline tests ag
 ## Source files
 
 - [background.js](src/background.js) handles supported URLs, button placement and the handoff to the new tab.
+- [guide-form.js](src/guide-form.js) checks the submitted URL and user interaction. [guide-background.js](src/guide-background.js) manages the temporary tab and runs the same converters as the button.
 - [chrome-worker.js](src/chrome-worker.js) loads the shared scripts in Chrome and reads the Maxroll profile when the original page script is gone. Chrome 148 provides the shared browser API namespace. The PNG toolbar icons in [src/icons](src/icons) are sized copies of the project logo.
 - [source.js](src/source.js) reads and validates the export. [poe2.js](src/poe2.js) and [maxroll.js](src/maxroll.js) handle planner conversions.
 - [destination.js](src/destination.js) imports the payload and navigates to the resulting build.

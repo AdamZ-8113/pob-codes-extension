@@ -65,6 +65,29 @@ def maxroll_data(data, version):
     return dict(bases=bases, uniques=uniques, rules=rules, notables=notables)
 
 
+def damage_skills(data):
+    """Candidate main skills and their allowed weapon classes for guide estimates."""
+    weapons = {}
+    for path in (data / "Skills").glob("*.lua"):
+        for effect, body in re.findall(r'^skills\["([^"]+)"\] = \{(.*?)^\}', path.read_text("utf-8"), re.M | re.S):
+            allowed = re.search(r'weaponTypes = \{([^}]*)\}', body)
+            if allowed:
+                weapons[effect] = re.findall(r'\["([^"]+)"\] = true', allowed[1])
+    candidates = {}
+    for body in re.findall(r'^\t\["[^"]+"\] = \{(.*?)^\t\},', (data / "Gems.lua").read_text("utf-8"), re.M | re.S):
+        tags = set(re.findall(r'^\t\t\t(\w+) = true,', body, re.M))
+        if "grants_active_skill" not in tags or not tags.intersection({"attack", "spell"}):
+            continue
+        if tags.intersection({"persistent", "travel", "curse", "mark", "warcry", "meta", "aura"}):
+            continue
+        effect = re.search(r'grantedEffectId = "([^"]+)"', body)
+        if effect:
+            candidates[effect[1]] = weapons.get(effect[1], [])
+    if not candidates:
+        raise ValueError("No active damage skills found")
+    return dict(sorted(candidates.items()))
+
+
 def write_table(path, db):
     """Use one row per entry so game data changes are reviewable."""
     fields = []
@@ -88,6 +111,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     root = args.checkout.resolve(strict=True)
     shared = shared_data(root)
+    shared["damageSkills"] = damage_skills(root / "src/Data")
     maxroll = maxroll_data(root / "src/Data", shared["version"])
     args.output.mkdir(parents=True, exist_ok=True)
     write_table(args.output / "poe2.json", shared)

@@ -13,10 +13,10 @@ function buildPage(url) {
 	const { protocol, hostname, pathname } = new URL(url);
 	if (protocol !== 'https:') return false;
 	switch (hostname) {
-		case 'mobalytics.gg': return /^\/poe(?:-2)?\/builds\/[\w-]+\/?$/.test(pathname);
+		case 'mobalytics.gg': return /^\/(?:poe|poe-2(?:\/profile\/[\w-]+)?)\/builds\/[\w-]+\/?$/.test(pathname);
 		case 'pobb.in': return /^\/(?:~[\w-]+\/)?[\w-]+\/?$/.test(pathname) && !/^\/(login|account|privacy)\/?$/.test(pathname);
 		case 'poe.ninja': return /^\/(?:[^/]+\/)?(?:poe[12]\/)?(?:pob\/[\w-]+\/?$|(?:builds|profile)\/.+\/character\/.+)/.test(pathname);
-		case 'maxroll.gg': return /^\/poe2?\/(?:pob|build-guides|planner)\/[\w-]+\/?$/.test(pathname);
+		case 'maxroll.gg': return !/^\/poe2\/planner\/community-builds\/?$/.test(pathname) && /^\/poe2?\/(?:pob|build-guides|planner)\/[\w-]+\/?$/.test(pathname);
 		// Solved Exile replaces shared /b/ links with the live planner URL.
 		case 'app.solvedexile.com': return pathname === '/' || /^\/(?:poe[12](?:\/ptr)?|b\/[\w-]+)\/?$/.test(pathname);
 		default: return false;
@@ -59,11 +59,59 @@ browser.runtime.onInstalled.addListener(refreshButtons);
 browser.runtime.onStartup.addListener(refreshButtons);
 browser.storage.local.onChanged.addListener(refreshButtons);
 
+// The current planner exports a detached XML download. Only consume the
+// planner's new XML blob when that exact URL is used for a .xml download.
+// Run in the page world for this one share action, restoring both methods
+// before reading the file. Leave other links, downloads and the clipboard alone.
+async function solvedXml(page) {
+	if (location.href !== page || location.hostname !== 'app.solvedexile.com') return;
+	const button = document.querySelector('[data-testid="share-popover"] [data-testid="build-export-download"]:enabled');
+	if (!button) return;
+	const urls = new Map();
+	const create = URL.createObjectURL;
+	const anchors = HTMLAnchorElement.prototype;
+	const original = Object.getOwnPropertyDescriptor(anchors, 'click');
+	const click = anchors.click;
+	let finish, timer, file;
+	const pendingXml = new Promise(resolve => { finish = resolve; });
+	function track(blob) {
+		const url = create.call(URL, blob);
+		if (blob instanceof Blob && /^(application|text)\/xml\b/i.test(blob.type) && blob.size <= 8000000) urls.set(url, blob);
+		return url;
+	}
+	function download() {
+		const blob = urls.get(this.href);
+		if (!blob || !/\.xml$/i.test(this.download) || location.href !== page) return click.call(this);
+		finish(blob);
+	}
+	try {
+		URL.createObjectURL = track;
+		anchors.click = download;
+		timer = setTimeout(() => finish(null), 4000);
+		button.click();
+		file = await pendingXml;
+	} finally {
+		clearTimeout(timer);
+		if (URL.createObjectURL === track) URL.createObjectURL = create;
+		if (anchors.click === download) {
+			if (original) Object.defineProperty(anchors, 'click', original);
+			else delete anchors.click;
+		}
+	}
+	return file?.text();
+}
+
 // The web API accepts requests from pob.codes. Hand off to the one destination
 // tab using a short-lived nonce. Keep the build out of URLs and disk storage.
 function handleMessage(message, sender) {
 	if (sender.frameId !== 0 || !sender.tab) return;
 	if (buildPage(sender.url)) {
+		if (message?.type === 'solved-xml' && sender.url === message.page &&
+			new URL(sender.url).hostname === 'app.solvedexile.com') {
+			return browser.scripting.executeScript({
+				target: { tabId: sender.tab.id }, world: 'MAIN', func: solvedXml, args: [sender.url]
+			}).then(([frame]) => frame?.result);
+		}
 		if (message?.type === 'options') return browser.runtime.openOptionsPage();
 		if (message?.type === 'open-build') return importBuild(sender.tab, message.background);
 		return;
@@ -87,7 +135,7 @@ browser.runtime.onMessage.addListener((message, sender, respond) => {
 
 async function openBuild(tab, payload, background) {
 	const options = { active: tab.active && !background, openerTabId: tab.id, index: tab.index + 1, windowId: tab.windowId };
-	if (/^https:\/\/pob\.codes\/b\/[\w-]+$/.test(payload)) {
+	if (home === 'https://pob.codes/' && /^https:\/\/pob\.codes\/b\/[\w-]+$/.test(payload)) {
 		return browser.tabs.create({ ...options, url: payload });
 	}
 	const key = 'pob-import-' + crypto.randomUUID();
@@ -111,16 +159,20 @@ function reportError(message) {
 	setTimeout(() => notice.remove(), 8500);
 }
 
+function sourceFiles(url) {
+	const files = ['source.js'];
+	if (url.hostname === 'mobalytics.gg' && url.pathname.startsWith('/poe-2/')) files.unshift('planner.js');
+	if (url.hostname === 'maxroll.gg' && /^\/poe2\/(planner|build-guides)\//.test(url.pathname)) files.unshift('maxroll.js');
+	return files;
+}
+
 async function importBuild(tab, forceBackground) {
 	if (!buildPage(tab.url) || working.has(tab.id)) return;
 	working.add(tab.id);
 	const target = { tabId: tab.id };
 	try {
 		const url = new URL(tab.url);
-		const planner = url.hostname === 'mobalytics.gg' && url.pathname.startsWith('/poe-2/builds/');
-		const maxroll = url.hostname === 'maxroll.gg' && /^\/poe2\/(planner|build-guides)\//.test(url.pathname);
-		const files = ['source.js'];
-		if (planner || maxroll) files.unshift(maxroll ? 'maxroll.js' : 'planner.js');
+		const files = sourceFiles(url);
 		const [frame] = await browser.scripting.executeScript({ target, files });
 		const { payload, error, page } = frame.result || {};
 		if (error) throw Error(error);

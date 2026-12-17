@@ -4,7 +4,7 @@
 	const page = location.href;
 	const path = location.pathname;
 	const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-	const exportLink = /^https:\/\/(?:pob\.codes\/b\/[\w-]+|pobb\.in\/(?:~[\w-]+\/)?[\w-]+|poe\.ninja\/poe[12]\/pob\/[\w-]+)\/?$/;
+	const exportLink = /^https:\/\/(?:pob\.codes\/b\/[\w-]+|pobb\.in\/(?:~[\w-]+\/)?[\w-]+|poe\.ninja\/poe[12]\/pob\/[\w-]+|maxroll\.gg\/poe\/pob\/[\w-]+)\/?$/;
 	const maxPath = /^\/(poe2?)\/pob\/([\w-]+)\/?$/;
 	const codePattern = /^e[\w+\/-]{40,}={0,2}$/;
 
@@ -61,7 +61,7 @@
 	}
 
 	async function mobalytics() {
-		if (/^\/poe-2\/builds\/[\w-]+\/?$/.test(path)) {
+		if (/^\/poe-2\/(?:profile\/[\w-]+\/)?builds\/[\w-]+\/?$/.test(path)) {
 			const convert = globalThis.pobCodesPlanner;
 			delete globalThis.pobCodesPlanner;
 			return convert(path);
@@ -75,7 +75,8 @@
 			for (const query of state.poeState?.apollo?.graphqlV2?.queries || []) {
 				if (!query.queryKey?.includes(slug)) continue;
 				for (const value of query.state?.data || []) {
-					const guide = value?.game?.documents?.userGeneratedDocumentBySlug?.data?.data;
+					const docs = value?.game?.documents;
+					const guide = (docs?.userGeneratedDocumentBySlug ?? docs?.userGeneratedDocumentBySlugifiedName)?.data?.data;
 					if (guide?.pobCode) return guide.pobCode.trim();
 				}
 			}
@@ -91,11 +92,29 @@
 	}
 
 	async function solvedExile() {
-		// The original link may carry a Solved Exile SEB1 snapshot. The planner's
-		// Show code control exports the current build as PoB, including later edits.
+		// The planner can export the active build even if the share is SEB1 or SEJ1.
 		const ready = () => document.querySelector('[data-testid="desk-share-button"]:enabled');
 		await waitForExport(ready,
 			'Wait for the Solved Exile build to finish loading, then try again.', 80);
+		// When the planner reports an incomplete import, preserve the author's
+		// native export instead of re-exporting the incomplete copy. Never close
+		// the warning, or substitute a saved share for someone's edited planner.
+		if (document.querySelector('[data-testid="import-left-out"][role="dialog"]') &&
+			document.querySelector('[data-testid="shared-guide-banner"]')) {
+			const navigation = performance.getEntriesByType('navigation')[0]?.name;
+			const id = /^https:\/\/app\.solvedexile\.com\/(?:b\/|poe[12]#b=)([\w-]{1,80})$/.exec(navigation)?.[1];
+			if (id) {
+				const response = await fetch('/b/' + id, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(12000) });
+				if (response.ok) {
+					const marker = 'window.__SE_SHARED_BUILD__=';
+					const script = (await response.text()).split(marker)[1]?.split('</script>')[0];
+					const ref = /"ref":\{"kind":"short","slug":"([\w-]+)"\}/.exec(script)?.[1];
+					const original = /"code":"([\w+\/=-]+)"/.exec(script)?.[1];
+					if (ref === id && codePattern.test(original)) return original;
+				}
+			}
+			throw Error('Solved Exile left out some parts. Review its warning before exporting.');
+		}
 		// Some public creator links open a blocking Library preview over the
 		// loaded build. Don't dismiss the user's own Library or setup dialogs.
 		const library = document.querySelector('[data-testid="library"][role="dialog"]');
@@ -126,6 +145,21 @@
 				return button;
 			};
 			more = await expand('share-popover-more');
+			const format = await waitForExport(() => document.querySelector(selector + ' [data-testid="build-export-toggle-code"]') ||
+				document.querySelector(selector + ' [data-testid="build-export-download"]:enabled'),
+				'Solved Exile did not offer a PoB export.', 16);
+			if (format.dataset?.testid === 'build-export-download') {
+				const xml = await browser.runtime.sendMessage({ type: 'solved-xml', page });
+				if (location.href !== page || typeof xml !== 'string' || xml.length > 8000000 ||
+					!/^\s*(?:<\?xml[^>]*>\s*)?<PathOfBuilding2?(?:\s|>)/.test(xml)) {
+					throw Error('Solved Exile did not generate a PoB XML export.');
+				}
+				const stream = new Blob([xml]).stream().pipeThrough(new CompressionStream('deflate'));
+				const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+				let binary = '';
+				for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+				return btoa(binary).replaceAll('+', '-').replaceAll('/', '_');
+			}
 			toggle = await expand('build-export-toggle-code');
 			return await waitForExport(() => document.querySelector(selector + ' textarea[readonly][data-testid="build-export-code"]')?.value.trim(),
 				'Solved Exile did not generate a PoB code for this build.');

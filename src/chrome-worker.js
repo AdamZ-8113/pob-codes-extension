@@ -1,6 +1,6 @@
 'use strict';
 
-importScripts('preferences.js', 'button.js', 'background.js');
+importScripts('preferences.js', 'button.js', 'background.js', 'guide-background.js');
 
 // Executed in Maxroll's main world on demand. Return only the requested public
 // planner, never the entire page state. No extension APIs run in this function.

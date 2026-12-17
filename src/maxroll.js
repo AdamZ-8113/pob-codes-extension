@@ -133,7 +133,9 @@ function gemGroups(step, db, names, warn) {
 	for (const skill of step?.skills || []) {
 		const [first, ...rest] = skill.gems || [];
 		const activeSkill = gem(first);
-		if (activeSkill) groups.push({ activeSkill, subSkills: rest.map(gem).filter(Boolean) });
+		if (!activeSkill) continue;
+		const weaponSet = [1, 2, 3].includes(skill.weaponSet) ? 'set' + skill.weaponSet : undefined;
+		groups.push({ activeSkill, subSkills: rest.map(gem).filter(Boolean), weaponSet });
 	}
 	return groups;
 }
@@ -201,8 +203,10 @@ function loadouts(profile, selectedTabs) {
 		for (const choice of list) {
 			if (result.some(sets => sets[i] === choice)) continue;
 			if (i === 0 && !Object.keys(choice.items || {}).length) continue;
+			if (i === 1 && !choice.skills?.length) continue;
+			if (i === 2 && !choice.history?.length) continue;
 			result.push(lists.map((options, index) => index === i ? choice :
-				options.find(v => v.name === choice.name) || current[index]));
+				(choice.name && options.find(v => v.name === choice.name)) || current[index]));
 		}
 	}
 	return result;
@@ -210,6 +214,7 @@ function loadouts(profile, selectedTabs) {
 
 async function maxrollCode() {
 	const doc = await readProfile();
+	if (doc?.public === false) throw Error('This planner is private.');
 	const data = typeof doc?.data === 'string' ? JSON.parse(doc.data) : doc?.data;
 	if (!data?.profiles?.length) throw Error('This guide has no supported Maxroll PoE2 planner or PoB export.');
 	const db = await lookups();
@@ -221,14 +226,15 @@ async function maxrollCode() {
 	const tabs = [...document.querySelectorAll('[role="tab"][aria-selected="true"],[role="radio"][aria-checked="true"]')]
 		.map(tab => tab.textContent.trim().replace(/\s*\(Lv\..*$/, ''));
 	const activeName = document.querySelector('[role="radio"][aria-checked="true"] [class*="BuildVariants__label"]')?.textContent.trim();
-	const current = data.profiles.find(p => p.name === activeName) || data.profiles.find(p => tabs.includes(p.name))
-		|| data.profiles[data.activeProfile] || data.profiles[0];
+	const profiles = data.profiles.filter(p => !p.hidden);
+	const current = profiles.find(p => p.name === activeName) || profiles.find(p => tabs.includes(p.name))
+		|| profiles.find(p => p === data.profiles[data.activeProfile]) || profiles[0];
 	const notes = new Set([clean(doc.name), 'https://maxroll.gg' + path,
 		'Converted from Maxroll. Check travel attributes, quest choices and socket effects. Level follows the selected profile.']);
 	const trees = [], skills = [], items = [], sets = [], configs = [];
 	const itemIds = new Map(), titles = new Set();
 	let active;
-	for (const profile of data.profiles) {
+	for (const profile of profiles) {
 		const tags = tagsFor(profile, db);
 		const choices = loadouts(profile, profile === current ? tabs : []);
 		for (const selection of choices) {
@@ -258,12 +264,18 @@ async function maxrollCode() {
 				return id;
 			}
 			const variant = treeFor(spec, tags, db, addItem, warn);
-			const tree = makeTree(db, tags, variant, title, warn);
-			const level = Math.min(100, Number(profile.level) || tree.level);
+			const tree = makeTree(db, tags, variant, title, warn, 'maxroll', profile.level);
+			const level = tree.level;
 			const groups = gemGroups(step, db, names, warn);
+			// PoB uses a single mainSocketGroup across every loadout. Keep the
+			// named skill first even when the guide changes the display order.
+			const words = value => ' ' + clean(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+			const matches = groups.filter(g => words(doc.name).includes(words(g.activeSkill.name)));
+			if (matches.length === 1 && matches[0] !== groups[0]) {
+				groups.unshift(groups.splice(groups.indexOf(matches[0]), 1)[0]);
+			}
 			if (profile === current && !active) {
-				const match = groups.findIndex(g => key(doc.name).includes(key(g.activeSkill.name)));
-				active = { id, level, className: tags.class, ascendClassName: tree.ascendancy, mainSocketGroup: match < 0 ? 1 : match + 1 };
+				active = { id, level, className: tags.class, ascendClassName: tree.ascendancy, mainSocketGroup: 1 };
 			}
 			const equipped = [];
 			for (const [slot, ref] of Object.entries(gear?.items || {})) {
@@ -284,7 +296,7 @@ async function maxrollCode() {
 		element('Skills', { activeSkillSet: id }, skills.join('')),
 		element('Items', { activeItemSet: id }, items.join('') + sets.join('')),
 		element('Config', { activeConfigSet: id }, configs.join('')),
-		element('Notes', {}, escape([...notes].join('\n')))
+		element('Notes', {}, escape([[...notes].join('\n'), maxrollNotes(data, profiles)].filter(Boolean).join('\n\n')))
 	];
 	return compress('<?xml version="1.0" encoding="UTF-8"?>\n' + element('PathOfBuilding2', {}, build.join('\n')));
 }

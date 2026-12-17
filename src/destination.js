@@ -27,7 +27,9 @@
 		if (!response.ok || typeof result?.id !== 'string' || !/^[\w-]{1,128}$/.test(result.id)) {
 			throw Error(result?.error || 'PoB Codes could not import this build (HTTP ' + response.status + ').');
 		}
-		location.replace('https://pob.codes/b/' + result.id);
+		// Match the viewer's publicBuildId spelling for 11/20-character IDs.
+		const id = /^(?:[\w-]{10}|[\w-]{19})_$/.test(result.id) ? result.id + '0' : result.id;
+		location.replace('https://pob.codes/b/' + id);
 	} catch (error) {
 		const body = document.createElement('body');
 		body.style.cssText = 'max-width:36rem;margin:15vh auto;padding:24px;font:16px/1.6 system-ui;background:#14151a;color:#f5f5f5';

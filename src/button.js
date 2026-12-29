@@ -1,9 +1,11 @@
 'use strict';
 
 // Runs in the extension's isolated world. Reading the build still requires a user click.
-function setFloatingButton(page, prefs, logoSvg) {
+function setFloatingButton(page, prefs, logoSvg, title) {
 	if (location.href !== page) return;
 	const id = 'pob-codes-floating-button';
+	globalThis.pobCodesButtonObserver?.disconnect();
+	delete globalThis.pobCodesButtonObserver;
 	const previous = document.getElementById(id);
 	if (!prefs) {
 		previous?.remove();
@@ -31,8 +33,8 @@ function setFloatingButton(page, prefs, logoSvg) {
 	`;
 	const button = document.createElement('button');
 	button.type = 'button';
-	button.setAttribute('aria-label', 'Open this build in PoB Codes');
-	button.title = 'Open in PoB Codes\nRight-click for settings';
+	button.setAttribute('aria-label', 'PoB Codes. ' + title);
+	button.title = title;
 	button.style.width = button.style.height = prefs.size + 'px';
 	// Import the packaged artwork without exposing an extension URL to the page.
 	const logo = new DOMParser().parseFromString(logoSvg, 'image/svg+xml').documentElement;
@@ -47,7 +49,8 @@ function setFloatingButton(page, prefs, logoSvg) {
 		try {
 			await browser.runtime.sendMessage({
 				type: event.type === 'contextmenu' ? 'options' : 'open-build',
-				background: event.button === 1 || event.ctrlKey || event.metaKey
+				shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey,
+				alt: event.altKey, middle: event.button === 1
 			});
 		} finally {
 			button.removeAttribute('aria-busy');
@@ -58,4 +61,16 @@ function setFloatingButton(page, prefs, logoSvg) {
 	button.addEventListener('contextmenu', activate);
 	if (previous) previous.replaceWith(host);
 	else document.documentElement.append(host);
+
+	// A character page can rebuild its root after load. Watch only direct
+	// children and restore the button once, without scanning the page.
+	if (location.hostname === 'poe.ninja') {
+		const observer = new MutationObserver(() => {
+			if (host.isConnected) return;
+			observer.disconnect();
+			if (location.href === page && !document.getElementById(id)) document.documentElement.append(host);
+		});
+		observer.observe(document.documentElement, { childList: true });
+		globalThis.pobCodesButtonObserver = observer;
+	}
 }

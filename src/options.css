@@ -16,19 +16,36 @@ h1 { font-size: 24px; letter-spacing: -.6px; line-height: 1.25; }
 h1, h2, p { margin: 0; }
 header p, #saved { color: var(--muted); font-size: 13px; }
 #saved { margin-left: auto; }
-button, .choices span {
+button, .choices span, select {
 	font: inherit; font-size: 14px; cursor: pointer;
 	border: 1px solid var(--border); background: #20252d;
 	color: #d8dee8; border-radius: 8px; padding: 10px;
 }
 button { background: transparent; padding: 7px 12px; }
+#site-access {
+	border: 1px solid var(--border); border-radius: 12px; background: #191c22;
+	padding: 13px 20px; margin-bottom: 16px;
+}
+#site-access.missing { border-color: #c99e49; }
+#site-access summary { font-weight: 600; cursor: pointer; }
+#site-count { float: right; color: var(--muted); font-size: 14px; }
+.missing #site-count { color: var(--gold); }
+#site-access p:not(:empty) { color: var(--muted); font-size: 14px; margin-top: 10px; }
+#site-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 0 24px; margin-top: 12px; }
+#site-list div { display: flex; justify-content: space-between; align-items: center; min-height: 44px; border-top: 1px solid var(--border); font-size: 14px; }
+#site-list span { color: #a4d9bb; }
+#site-list button { padding: 3px 12px; }
+#allow-sites { margin-top: 12px; color: var(--gold); background: #352e21; border-color: #c99e49; }
+@media (max-width: 410px) {
+	#site-count { display: block; float: none; }
+}
 .layout {
 	display: grid; grid-template-columns: 1.13fr 1fr;
 	border-radius: 16px; overflow: hidden; background: #191c22;
 	border: 1px solid var(--border); box-shadow: 0 20px 60px #0002;
 }
 form, aside { min-width: 0; padding: clamp(20px, 3vw, 34px); }
-form { display: grid; gap: 24px; }
+form { display: grid; gap: 24px; align-content: start; }
 fieldset, legend { margin: 0; padding: 0; min-width: 0; border: none; }
 legend, h2, #scale label { font-weight: 600; font-size: 16px; margin-bottom: 11px; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -45,7 +62,18 @@ output { float: right; font-variant-numeric: tabular-nums; color: var(--gold); f
 input[type=range] { display: block; margin: 13px 0 0; width: 100%; accent-color: var(--gold); cursor: pointer; }
 fieldset:last-child { padding-top: 22px; border-top: 1px solid var(--border); }
 fieldset:last-child legend { float: left; width: 100%; }
-fieldset:last-child .choices { clear: both; }
+#clicks label:not([hidden]), .command {
+	display: flex; align-items: center; justify-content: space-between; gap: 8px;
+	font-size: 14px; clear: both;
+}
+#clicks label + label, .command + .command { margin-top: 8px; }
+select { width: 54%; padding: 8px; }
+select:hover { border-color: #8490a2; }
+select:focus-visible { outline: 2px solid white; }
+aside h2:not(:first-child) { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px; }
+aside button { margin-top: 12px; }
+kbd { font: 600 13px system-ui; color: var(--gold); }
+#permission-status:empty { display: none; }
 aside { background: #15181d; border-left: 1px solid var(--border); }
 aside p { color: var(--muted); font-size: 14px; margin-top: 15px; }
 .preview { background: #262c35; border: 1px solid #414857; border-radius: 11px; overflow: hidden; }
@@ -57,7 +85,7 @@ aside p { color: var(--muted); font-size: 14px; margin-top: 15px; }
 	background: #13171d; color: #c1c9d4; font-size: 12px; white-space: nowrap;
 }
 .bar img { margin-left: auto; width: 20px; height: 20px; display: none; border-radius: 4px; }
-.viewport { position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 220px; background: #191e26; }
+.viewport { position: relative; width: 100%; aspect-ratio: 2 / 1; min-height: 160px; background: #191e26; }
 .site-nav, .article, .columns { display: flex; align-items: center; padding: 0 7%; gap: 6%; }
 .site-nav { height: 20%; border-bottom: 1px solid #303742; gap: 4%; }
 .site-nav::before { content: ""; width: 18px; height: 18px; background: #626e7f; border-radius: 5px; }
@@ -82,4 +110,8 @@ aside p { color: var(--muted); font-size: 14px; margin-top: 15px; }
 	button { margin-left: auto; }
 	.layout { grid-template-columns: 100%; }
 	aside { border-left: none; border-top: 1px solid var(--border); }
+}
+@media (max-width: 410px) {
+	#clicks label:not([hidden]) { display: grid; gap: 4px; }
+	select { width: 100%; }
 }

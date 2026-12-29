@@ -133,6 +133,13 @@ browser.runtime.onConnect.addListener(port => {
 		}
 		let tab, timer, result, verifying = false;
 		try {
+			const origin = new URL(request.url).origin + '/*';
+			if (!await hasSiteAccess(origin)) {
+				await browser.runtime.openOptionsPage();
+				result = { error: 'Allow ' + new URL(origin).hostname + ' in PoB Codes settings, then try again.' };
+				return;
+			}
+			if (closed) return;
 			tab = await browser.tabs.create({
 				url: request.url, active: false, openerTabId: sender.tab.id, windowId: sender.tab.windowId
 			});

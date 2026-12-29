@@ -51,11 +51,81 @@ for (const url of ['https://poe.ninja/poe2/builds/league/character/example/test'
 	});
 }
 
+function ninjaPage(...links) {
+	return { querySelectorAll(selector) {
+		return links.filter(href => selector === 'a[href^="' + href.split('?')[0] + '?"]').map(href => ({ href }));
+	} };
+}
+
+test('poe.ninja character links preserve the native encoding and ignore search fragments', async () => {
+	for (const [game, scheme, name, snapshot] of [['poe2', 'pob2', '跳跳虎', ''], ['poe1', 'pob', 'Example', 'day-2']]) {
+		const user = 'Test-1234';
+		const page = 'https://poe.ninja/' + game + '/builds/example/character/' + user + '/' + encodeURIComponent(name) +
+			(snapshot ? '?snapshot=' + snapshot : '') + '#i=6&search=items%3DHeroic%2BTragedy';
+		const query = 'account=' + user + '&name=' + encodeURIComponent(encodeURIComponent(name)) +
+			'&overview=example' + (snapshot ? '&snapshot=' + snapshot : '');
+		const link = scheme + '://poeninja/overview/code?' + query;
+		const calls = [];
+		const result = await extract(page, ninjaPage(link), undefined, undefined, {
+			async fetch(url, init) {
+				calls.push([url, init.credentials, init.redirect]);
+				return new Response(code + '\n');
+			}
+		});
+		assert.deepEqual(calls, [['https://poe.ninja/' + game + '/pob/raw/overview/code?' + query, 'omit', 'error']]);
+		assert.equal(result.page, page);
+		assert.equal(result.payload, code);
+	}
+});
+
+test('poe.ninja ignores mismatched links and never forwards an invalid response or changed character', async () => {
+	const page = 'https://poe.ninja/poe2/builds/example/character/Test-1234/Character';
+	const link = 'pob2://poeninja/overview/code?account=Test-1234&name=Character&overview=example';
+	const calls = [];
+	const stale = ninjaPage(link.replace('Character', 'Other'), link.replace('Test-', 'Wrong-'),
+		link + '&snapshot=day-2', link + '&name=Other', link.replace('pob2:', 'pob:'),
+		link.replace('poeninja/', 'poeninja.example/'), link + '&redirect=other');
+	const absent = await extract(page, stale, undefined, undefined, {
+		setTimeout: fn => fn(), fetch: url => calls.push(url)
+	});
+	assert.match(absent.error, /No PoB code/);
+	assert.deepEqual(calls, []);
+	for (const bad of ['https://pobb.in/example', '<html>Verification</html>', encode('<Wrong>Invalid export example</Wrong>')]) {
+		const result = await extract(page, ninjaPage(link), undefined, undefined, { fetch: async () => new Response(bad) });
+		assert.equal(result.payload, undefined);
+		assert.ok(result.error);
+	}
+	const location = new URL(page);
+	const changed = await extract(page, ninjaPage(link), undefined, undefined, {
+		location, fetch: async () => { location.pathname = '/other'; return new Response(code); }
+	});
+	assert.match(changed.error, /page changed/);
+});
+
 test('rejects compressed text that is not a build', async () => {
 	const value = encode('<Example>This is just a sample document</Example>');
 	const result = await extract('https://pobb.in/example', { querySelectorAll: () => [{ value }] });
 	assert.match(result.error, /does not contain a Path of Building build/);
 	assert.equal(result.payload, undefined);
+});
+
+test('a truncated stream, incomplete XML or oversized export cannot be copied or opened', async () => {
+	const long = '<PathOfBuilding2><Build level="83"/><Notes>' + 'build notes'.repeat(12000) + '</Notes>';
+	const valid = long + '</PathOfBuilding2>';
+	const readPage = value => extract('https://pobb.in/example', { querySelectorAll: () => [{ value }] });
+	assert.equal((await readPage(encode(valid))).payload, encode(valid));
+	for (const invalid of [deflateSync(valid).subarray(0, -2).toString('base64url'),
+		encode(long), encode(long + '</PathOfBuilding>'), encode(valid.replace(long, long + ' '.repeat(8000000)))]) {
+		const result = await readPage(invalid);
+		assert.equal(result.payload, undefined);
+		assert.match(result.error, /incomplete or damaged|too large/);
+		const { context, floating, writes, notices, opened } = copyFixture('https://pobb.in/example');
+		context.fetch = async () => new Response(invalid);
+		await floating({ shift: true });
+		assert.match(notices[0][0], /linked PoB code/);
+		assert.deepEqual(writes, []);
+		assert.deepEqual(opened, []);
+	}
 });
 
 test('Mobalytics PoE1 hands the matching author link to the destination', async () => {
@@ -66,6 +136,48 @@ test('Mobalytics PoE1 hands the matching author link to the destination', async 
 	const text = 'window.__PRELOADED_STATE__=' + JSON.stringify({ poeState: { apollo: { graphqlV2: { queries } } } });
 	const result = await extract('https://mobalytics.gg/poe/builds/' + slug, { scripts: [{ text }] });
 	assert.equal(result.payload, link);
+});
+
+function mobalyticsTrees(...trees) {
+	const values = trees.map((passiveTree, id) => ({ id, passiveTree }));
+	const doc = {
+		tags: { data: [{ groupSlug: 'class', name: 'Mercenary' }] }, content: [],
+		data: { name: 'Test Guide', buildVariants: { values } }
+	};
+	const data = [{ game: { documents: { userGeneratedDocumentBySlug: { data: doc } } } }];
+	const queries = [{ queryKey: ['example'], state: { data } }];
+	const text = 'window.__PRELOADED_STATE__=' + JSON.stringify({ poe2State: { apollo: { graphqlV2: { queries } } } });
+	return convert('https://mobalytics.gg/poe-2/builds/example', text, 'planner.js');
+}
+
+test('Mobalytics keeps shared paths out of weapon sets and preserves each exclusive branch', async () => {
+	const branch = (...ids) => ({ selectedSlugs: ids.map(id => 'node-' + id) });
+	const passiveTree = {
+		mainTree: branch(59915, 97),
+		set1Tree: branch(59915, 7741, 42500),
+		set2Tree: branch(59915, 2455, 48588),
+		set3Tree: branch(97, 52442)
+	};
+	const xml = await mobalyticsTrees(passiveTree);
+	assert.match(xml, /<Spec [^>]*nodes="97,2455,7741,42500,48588,50986,52442,59915"/);
+	assert.match(xml, /<WeaponSet1 nodes="7741,42500"\/><WeaponSet2 nodes="2455,48588"\/><WeaponSet3 nodes="52442"\/>/);
+});
+
+test('Mobalytics preserves Aspect of the Sisters before and after travel point refunds', async () => {
+	const path = [59915, 7741, 42500, 59881, 28556, 16489, 48568, 26786, 42250, 16484,
+		18923, 24922, 34201, 20952, 23209, 53835, 48549, 24344, 29530];
+	const full = [...path, 37973, 49778, 47939, 38463, 23162];
+	const tree = ids => ({ mainTree: { selectedSlugs: ids.map(n => 'node-' + n) } });
+	const xml = await mobalyticsTrees(tree(path), tree(full));
+	const specs = [...xml.matchAll(/<Spec [^>]*nodes="([^"]*)"/g)].map(m => m[1].split(',').map(Number));
+	assert.deepEqual(specs, [path, full].map(ids => [...ids, 50986].sort((a, b) => a - b)));
+	assert.doesNotMatch(xml, /passives omitted|Missing or disconnected/);
+});
+
+test('Mobalytics keeps source allocations even when the bundled tree cannot connect them', async () => {
+	const xml = await mobalyticsTrees({ mainTree: { selectedSlugs: ['node-59915', 'node-43155', 'node-46882'] } });
+	assert.match(xml, /<Spec [^>]*nodes="43155,46882,50986,59915"/);
+	assert.match(xml, /Check missing or disconnected passives: 43155, 46882/);
 });
 
 test('Mobalytics uses the selected variant and keeps both trees', async () => {
@@ -113,7 +225,8 @@ test('Mobalytics preserves authored notes across linked variants and selects a s
 		],
 		data: { name: 'Guide', childrenIds: ['overview', 'switch', 'comments'], buildVariants: {
 			values: variants.map(({ id }) => ({ id, skillGems: { gems: [
-				{ activeSkill: { name: 'War Banner' } },
+				{ activeSkill: { name: 'War Banner' }, weaponSet: 'all' },
+				{ activeSkill: { name: 'Herald of Ice' }, weaponSet: 'set1' },
 				{ activeSkill: { name: 'Glacial Lance' }, subSkills: [{ name: 'Cold Attunement' }] }
 			] }, equipment: { mainHand: { set2: { commonItem: { name: 'Seaglass Spear', itemClassSlug: 'spear' } } } } }))
 		} }
@@ -129,6 +242,8 @@ test('Mobalytics preserves authored notes across linked variants and selects a s
 	assert.doesNotMatch(xml, /unused/);
 	assert.match(xml, /<ItemSet id="1" title="Stage 1" weaponSet="2">/);
 	assert.ok(xml.indexOf('Glacial Lance') < xml.indexOf('War Banner'));
+	assert.match(xml, /set1="true" set2="true" set3="true"[^>]*><Gem nameSpec="War Banner"/);
+	assert.match(xml, /set1="true" set2="false" set3="false"[^>]*><Gem nameSpec="Herald of Ice"/);
 	doc.content[0].data.simplifiedContent = docText(text('界'.repeat(50000)));
 	const long = await convert(url, script(), 'planner.js');
 	assert.match(long, /Notes shortened/);
@@ -182,7 +297,7 @@ test('Maxroll preserves weapon assignments and calculates the named skill across
 test('Maxroll converts a planner without a PoB export, including an item stat', async () => {
 	const profile = {
 		name: 'Test', class: 'StrDexFour', level: 80,
-		passives: { variants: [{ history: [59915] }] },
+		passives: { variants: [{ history: [59915, { id: 7741, set: 1 }, { id: 2455, set: 2 }] }] },
 		equipment: { variants: [{ items: { Amulet: 'item1' } }] }
 	};
 	const item1 = { base: 'Metadata/Items/Amulets/FourAmulet1', stats: { explicit: { base_maximum_life: 42 } } };
@@ -194,6 +309,7 @@ test('Maxroll converts a planner without a PoB export, including an item stat', 
 	const text = 'window.__remixContext = ' + JSON.stringify({ state: { loaderData } });
 	const xml = await convert('https://maxroll.gg/poe2/planner/example', text, 'maxroll.js');
 	assert.match(xml, /level="80"/);
+	assert.match(xml, /<WeaponSet1 nodes="7741"\/><WeaponSet2 nodes="2455"\/>/);
 	assert.match(xml, /Crimson Amulet/);
 	assert.match(xml, /\+42 to maximum Life/);
 	assert.match(xml, /Overview\nStarting tips/);
@@ -278,13 +394,16 @@ function background(overrides = {}) {
 		runtime: { getManifest: () => manifest, getURL: path => path, onInstalled: event, onStartup: event,
 			onConnect: event, onMessage: event, ...overrides.runtime },
 		storage: { local: { onChanged: event, get: async defaults => defaults } },
-		tabs: { onUpdated: event, ...overrides.tabs },
+		commands: { onCommand: overrides.command || event },
+		tabs: { onUpdated: event, onActivated: event, ...overrides.tabs },
+		permissions: { onAdded: event, contains: async () => true, ...overrides.permissions },
 		scripting: overrides.scripting,
 		...(manifest.page_action ? { pageAction: overrides.action || { onClicked: event } } :
 			{ action: overrides.action || { onClicked: event } })
 	};
 	const context = vm.createContext({
-		browser, crypto, URL, setTimeout, clearTimeout, fetch: async file => new Response(read(file)),
+		browser, crypto, URL, AbortSignal, Blob, DecompressionStream, TextDecoder, atob,
+		setTimeout, clearTimeout, fetch: async file => new Response(read(file)),
 		importScripts: (...files) => files.forEach(file => vm.runInContext(read(file), context))
 	});
 	context.importScripts(...(manifest.background.scripts || [manifest.background.service_worker]));
@@ -345,6 +464,301 @@ test('browser action opens a new tab and hands the export to that tab once', asy
 	assert.equal(await take(destination.id), null);
 });
 
+function copyFixture(payload = code) {
+	const tab = { id: 7, active: true, url: 'https://mobalytics.gg/poe/builds/guide' };
+	const writes = [], notices = [], opened = [];
+	let click, command, reads = 0;
+	const context = background({
+		command: { addListener(fn) { command = fn; } },
+		action: { onClicked: { addListener(fn) { click = fn; } } },
+		tabs: { get: async () => tab, query: async () => [tab], create: async options => opened.push(options) },
+		scripting: { executeScript: async ({ files, func, args }) => {
+			if (files) {
+				reads++;
+				return [{ result: { page: tab.url, payload } }];
+			}
+			if (func === context.reportResult) notices.push([...args]);
+			else return [{ result: await func(...args) }];
+		} }
+	});
+	Object.assign(context, {
+		location: new URL(tab.url), document: { hasFocus: () => true, getElementById: () => null },
+		navigator: { clipboard: { writeText: async value => writes.push(value) } },
+		setTimeout() {}
+	});
+	const press = (modifiers, button = 0) => click(tab, { button, modifiers });
+	const floating = options => context.handleMessage({ type: 'open-build', ...options }, { tab, url: tab.url, frameId: 0 });
+	return { context, press, floating, writes, notices, opened, tab, command, reads: () => reads };
+}
+
+test('1.4 keeps the 1.3 required permissions and site access, with optional writes only', () => {
+	assert.deepEqual(manifest.permissions, ['scripting', 'storage']);
+	assert.deepEqual(manifest.optional_permissions, ['clipboardWrite']);
+	assert.deepEqual(manifest.host_permissions, ['https://mobalytics.gg/*', 'https://pobb.in/*', 'https://poe.ninja/*',
+		'https://maxroll.gg/*', 'https://app.solvedexile.com/*']);
+	if (!localPackage) assert.deepEqual(manifest.content_scripts.map(script => script.matches), [['https://pob.codes/']]);
+	if (manifest.page_action) assert.deepEqual(manifest.browser_specific_settings.gecko.data_collection_permissions.required,
+		['websiteContent', 'browsingActivity']);
+});
+
+test('site setup opens once for missing sites, even when install and startup overlap', async () => {
+	let install, startup, shown = 0;
+	const saved = {};
+	const context = background({
+		runtime: {
+			onInstalled: { addListener(fn) { install = fn; } },
+			onStartup: { addListener(fn) { startup = fn; } },
+			openOptionsPage: async () => { shown++; }
+		},
+		tabs: { query: async () => [] }
+	});
+	context.browser.storage.local.get = async defaults => ({ ...defaults, ...saved });
+	context.browser.storage.local.set = async data => Object.assign(saved, data);
+	await install();
+	assert.equal(shown, 0);
+	const missing = ['https://poe.ninja/*', ...manifest.content_scripts[0].matches.map(match =>
+		manifest.page_action ? new URL(match).origin + '/*' : match)];
+	context.browser.permissions.contains = async ({ origins }) => !missing.includes(origins[0]);
+	assert.deepEqual([...await context.missingSites()].sort(), missing.sort());
+	await Promise.all([install(), startup()]);
+	assert.equal(shown, 1);
+	await startup();
+	await install();
+	assert.equal(shown, 1);
+});
+
+test('missing viewer access opens settings without a temporary link and still allows copying', async () => {
+	const { context, floating, opened, notices, writes } = copyFixture();
+	let shown = 0;
+	context.browser.runtime.openOptionsPage = async () => { shown++; };
+	context.browser.permissions.contains = async ({ origins }) => new URL(origins[0]).hostname !== new URL(home).hostname;
+	await floating({});
+	assert.equal(shown, 1);
+	assert.equal(opened.length, 0);
+	assert.ok(notices[0][0].includes('Allow ' + new URL(home).hostname));
+	await floating({ shift: true });
+	assert.equal(shown, 1);
+	assert.deepEqual(writes, [code]);
+	context.browser.permissions.contains = async () => true;
+	await floating({});
+	assert.equal(opened.length, 1);
+	assert.ok(opened[0].url.startsWith(home + '#pob-import-'));
+});
+
+test('an expired import clears the temporary URL and explains how to retry', async () => {
+	const messages = [];
+	let path;
+	const context = {
+		location: { hash: '#pob-import-' + crypto.randomUUID() },
+		browser: { runtime: { sendMessage: async () => null } },
+		document: {
+			documentElement: { style: { removeProperty() {} }, replaceChildren() {} },
+			createElement: () => ({ style: {}, append(...args) { messages.push(...args); } })
+		},
+		window: { stop() {} }, history: { replaceState(a, b, url) { path = url; } }
+	};
+	await vm.runInNewContext(read('destination.js'), context);
+	assert.equal(path, '/');
+	assert.match(messages.join(' '), /expired.*Return to the build/);
+});
+
+test('1.3 background preference survives upgrade until the user picks a new action', async () => {
+	const { context, floating, opened } = copyFixture();
+	const legacy = { placement: 'address', size: 64, corner: 'top-left', background: true };
+	context.browser.storage.local.get = async defaults => ({ ...defaults, ...legacy });
+	const prefs = await context.readPreferences();
+	assert.equal(prefs.size, 64);
+	assert.equal(prefs.placement, 'address');
+	assert.equal(prefs.corner, 'top-left');
+	await floating({});
+	legacy.clickAction = 'open';
+	await floating({});
+	assert.deepEqual(opened.map(tab => tab.active), [false, true]);
+});
+
+test('Firefox restores the button on an existing character tab after activation or site access', { skip: !manifest.page_action }, async () => {
+	const tab = { id: 9, url: 'https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/ExpressoMug-3071/MUGCREATURE#i=1&search=items%3DHeroic%2BTragedy' };
+	const calls = [];
+	let activate, grant;
+	const context = background({
+		tabs: { onActivated: { addListener(fn) { activate = fn; } },
+			get: async id => id === tab.id ? tab : { id }, query: async () => [tab] },
+		permissions: { onAdded: { addListener(fn) { grant = fn; } } },
+		action: { onClicked: { addListener() {} }, hide() {} },
+		scripting: { executeScript: async request => calls.push(request) }
+	});
+	await activate({ tabId: 7 });
+	await grant({ permissions: ['clipboardWrite'] });
+	assert.equal(calls.length, 0);
+	await activate({ tabId: tab.id });
+	await grant({ origins: ['https://poe.ninja/*'] });
+	assert.equal(calls.length, 2);
+	for (const { func, args } of calls) {
+		assert.equal(func, context.setFloatingButton);
+		assert.equal(args[0], tab.url);
+		assert.equal(args[1].placement, 'floating');
+	}
+});
+
+test('browser icon uses the saved action and shows only supported gestures', async () => {
+	let title, enabled;
+	const context = background({ action: {
+		onClicked: { addListener() {} },
+		setTitle: async options => { title = options.title; },
+		show: async () => { enabled = true; }, hide: async () => { enabled = false; },
+		enable: async () => { enabled = true; }, disable: async () => { enabled = false; }
+	} });
+	const prefs = { ...await context.readPreferences(), placement: 'address', clickAction: 'copy' };
+	await context.showAction(1, prefs);
+	assert.equal(enabled, true);
+	if (manifest.page_action) assert.match(title, /Shift \+ click - Copy PoB code/);
+	else assert.equal(title, 'Copy PoB code');
+	await context.showAction(1, { ...prefs, clickAction: 'disabled' });
+	assert.equal(enabled, Boolean(manifest.page_action));
+	if (manifest.page_action) assert.doesNotMatch(title, /Left-click/);
+	else assert.equal(title, 'Disabled');
+	await context.showAction(1, null);
+	assert.equal(enabled, false);
+});
+
+test('keyboard commands work independently of click preferences and ignore unrelated pages', async () => {
+	assert.equal(manifest.commands['open-build'].suggested_key.default, 'Alt+P');
+	assert.equal(manifest.commands['copy-code'].suggested_key.default, 'Alt+C');
+	const { context, command, tab, opened, writes, reads } = copyFixture();
+	context.browser.storage.local.get = async defaults => ({ ...defaults, clickAction: 'disabled' });
+	await command('open-build', tab);
+	await command('copy-code');
+	await command('unknown', tab);
+	await command('open-build', { ...tab, url: 'https://pobb.in/account' });
+	await command('copy-code', { id: 8 });
+	assert.equal(reads(), 2);
+	assert.deepEqual(opened.map(tab => tab.active), [true]);
+	assert.deepEqual(writes, [code]);
+});
+
+test('click mappings and tooltips follow settings, including disabled gestures', async () => {
+	const { context, press, floating, opened, writes, reads } = copyFixture();
+	let prefs = await context.readPreferences();
+	assert.match(context.buttonTitle(prefs, true), /Shift \+ click - Copy PoB code/);
+	assert.doesNotMatch(context.buttonTitle(prefs, true), /Alt/);
+	await floating({ alt: true });
+	assert.equal(reads(), 0);
+	await floating({ middle: true });
+	await floating({});
+	assert.deepEqual(opened.map(tab => tab.active), [false, true]);
+	prefs = { ...prefs, clickAction: 'disabled', shiftAction: 'background', ctrlAction: 'open',
+		altAction: 'copy', middleAction: 'copy' };
+	context.browser.storage.local.get = async () => prefs;
+	assert.match(context.buttonTitle(prefs, true), /Alt \+ click - Copy PoB code/);
+	assert.match(context.buttonTitle(prefs, true), /Right-click - Settings/);
+	assert.doesNotMatch(context.buttonTitle(prefs, false), /Left-click|Right-click|Disabled/);
+	await floating({});
+	await press([]);
+	assert.equal(reads(), 2);
+	await floating({ shift: true, ctrl: true });
+	await floating({ ctrl: true });
+	await floating({ alt: true });
+	await floating({ middle: true });
+	assert.deepEqual(opened.map(tab => tab.active), [false, true, false, true]);
+	assert.deepEqual(writes, [code, code]);
+	if (manifest.page_action) {
+		await press(['Command']);
+		await press(['Shift']);
+		await press(['Alt']);
+		await press([], 1);
+		assert.deepEqual(opened.slice(4).map(tab => tab.active), [true, false]);
+		assert.equal(writes.length, 4);
+	}
+});
+
+test('Shift-click copies once, and the saved action applies to both buttons without opening a tab', async () => {
+	const { context, press, floating, writes, notices, opened } = copyFixture();
+	await floating({ shift: true });
+	if (manifest.page_action) await press(['Shift']);
+	context.browser.storage.local.get = async defaults => ({ ...defaults, clickAction: 'copy', background: true });
+	await press([]);
+	await floating({});
+	const count = manifest.page_action ? 4 : 3;
+	assert.deepEqual(writes, Array(count).fill(code));
+	assert.deepEqual(notices, Array(count).fill(['PoB code copied', true]));
+	assert.equal(opened.length, 0);
+	await floating({ ctrl: true });
+	assert.equal(opened.length, 1);
+	assert.equal(opened[0].active, false);
+	assert.equal(writes.length, count);
+});
+
+test('copy resolves only the linked export, without credentials or an upload', async () => {
+	for (const [link, raw] of [
+		['https://pobb.in/~user/build', 'https://pobb.in/pob/build'],
+		['https://poe.ninja/poe2/pob/build', 'https://poe.ninja/poe2/pob/raw/build'],
+		['https://maxroll.gg/poe/pob/build', 'https://maxroll.gg/poe/api/pob/build'],
+		['https://pob.codes/b/example', 'https://api.pob.codes/example/raw']
+	]) {
+		const { context, floating, writes, opened } = copyFixture(link);
+		context.fetch = async (url, options) => {
+			assert.equal(url, raw);
+			assert.equal(options.credentials, 'omit');
+			assert.equal(options.redirect, 'error');
+			assert.equal(options.body, undefined);
+			return new Response(code + '\n');
+		};
+		await floating({ shift: true });
+		assert.deepEqual(writes, [code]);
+		assert.equal(opened.length, 0);
+	}
+});
+
+test('invalid links, navigation and loss of focus never fall back to sharing', async () => {
+	const { context, floating, writes, opened, notices } = copyFixture('https://pobb.in/example');
+	context.fetch = async () => new Response(encode('<Example>This is just a sample document</Example>'));
+	await floating({ shift: true });
+	assert.match(notices.pop()[0], /linked PoB code/);
+	context.fetch = async () => new Response(code);
+	context.location.hash = 'other';
+	await floating({ shift: true });
+	context.location.hash = '';
+	context.document.hasFocus = () => false;
+	await floating({ shift: true });
+	assert.equal(notices.length, 2);
+	for (const [message, success] of notices) {
+		assert.match(message, /Could not copy/);
+		assert.ok(!success);
+	}
+	assert.deepEqual(writes, []);
+	assert.deepEqual(opened, []);
+});
+
+test('copy confirmation needs a fresh trusted click in the original tab and expires', async () => {
+	for (const scenario of ['confirm', 'expired', 'changed', 'denied', 'dismissed']) {
+		const { context, floating, writes, opened } = copyFixture();
+		let confirm, dismiss, expire;
+		context.setTimeout = (fn, ms) => { if (ms === 30000) expire = fn; };
+		context.document.documentElement = { append() {} };
+		context.document.createElement = () => ({
+			style: {}, isConnected: true, attachShadow({ mode }) { assert.equal(mode, 'closed'); return this; },
+			setAttribute() {}, remove() { this.isConnected = false; },
+			addEventListener(type, listener) {
+				if (this.textContent === 'Copy PoB code') confirm = listener;
+				else dismiss = listener;
+			},
+			append(...args) { assert.ok(!args.includes(code)); }
+		});
+		context.navigator.clipboard.writeText = async () => { throw Error('Denied'); };
+		await floating({ shift: true });
+		if (scenario !== 'denied') context.navigator.clipboard.writeText = async value => writes.push(value);
+		await confirm({ isTrusted: false });
+		assert.deepEqual(writes, []);
+		if (scenario === 'changed') context.location.hash = 'other';
+		if (scenario === 'expired') expire();
+		if (scenario === 'dismissed') dismiss();
+		await confirm({ isTrusted: true, stopPropagation() {} });
+		await confirm({ isTrusted: true, stopPropagation() {} });
+		assert.deepEqual(writes, scenario === 'confirm' ? [code] : []);
+		assert.deepEqual(opened, []);
+	}
+});
+
 test('only the matching homepage can request a temporary guide tab and receive its code', async () => {
 	const url = 'https://mobalytics.gg/poe-2/builds/example';
 	let connect, start, next, current = url;
@@ -366,7 +780,7 @@ test('only the matching homepage can request a temporary guide tab and receive i
 			return [{ result: { code } }];
 		} }
 	};
-	background(browser);
+	const context = background(browser);
 	const port = {
 		name: 'local-guide', onDisconnect: { addListener() {} },
 		onMessage: { addListener(fn) { start = fn; } }, postMessage(reply) { sent.push(reply); }
@@ -381,6 +795,15 @@ test('only the matching homepage can request a temporary guide tab and receive i
 	await start({ url: 'https://mobalytics.gg/account' });
 	assert.equal(created.length, 0);
 	assert.match(sent.pop().error, /Unsupported/);
+	let settings = 0;
+	context.browser.runtime.openOptionsPage = async () => { settings++; };
+	context.browser.permissions.contains = async ({ origins }) => origins[0] !== 'https://mobalytics.gg/*';
+	connect({ ...port, sender });
+	await start({ url });
+	assert.match(sent.pop().error, /Allow mobalytics\.gg/);
+	assert.equal(settings, 1);
+	assert.equal(created.length, 0);
+	context.browser.permissions.contains = async () => true;
 	connect({ ...port, sender });
 	await start({ url, variant: '3' });
 	await start({ url, variant: '3' });

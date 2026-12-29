@@ -23,9 +23,16 @@ function buildPage(url) {
 	}
 }
 
-function showAction(tabId, visible) {
-	if (firefox) return visible ? browser.pageAction.show(tabId) : browser.pageAction.hide(tabId);
-	return visible ? browser.action.enable(tabId) : browser.action.disable(tabId);
+async function showAction(tabId, prefs) {
+	const action = firefox ? browser.pageAction : browser.action;
+	if (prefs?.placement !== 'address') {
+		if (firefox) return action.hide(tabId);
+		await action.setTitle({ tabId, title: 'PoB Codes' });
+		return action.disable(tabId);
+	}
+	await action.setTitle({ tabId, title: firefox ? buttonTitle(prefs, false) : actions[prefs.clickAction] });
+	if (firefox) return action.show(tabId);
+	return prefs.clickAction === 'disabled' ? action.disable(tabId) : action.enable(tabId);
 }
 
 async function updateButton(tab) {
@@ -34,30 +41,65 @@ async function updateButton(tab) {
 	const addressBar = prefs?.placement === 'address';
 	const floating = addressBar ? null : prefs;
 	await Promise.all([
-		showAction(tab.id, addressBar),
+		showAction(tab.id, prefs),
 		browser.scripting.executeScript({
-			target: { tabId: tab.id }, func: setFloatingButton, args: [tab.url, floating, floating ? await logo : null]
+			target: { tabId: tab.id }, func: setFloatingButton,
+			args: [tab.url, floating, floating ? await logo : null, floating ? buttonTitle(floating, true) : null]
 		})
 	]);
 }
 
 // Route changes within a site can reuse the same document and tab.
-function onTabUpdated(id, change, tab) {
-	if (!change.url && change.status !== 'complete') return;
+function refreshTab(tab) {
 	// Chrome has no URL filter for this event. Ignore tabs outside our host permissions.
 	if (!tab.url || !sites.some(site => tab.url.startsWith(site.slice(0, -1)))) return;
-	updateButton(tab).catch(() => {});
+	return updateButton(tab).catch(() => {});
 }
-if (firefox) browser.tabs.onUpdated.addListener(onTabUpdated, { urls: sites, properties: ['url', 'status'] });
-else browser.tabs.onUpdated.addListener(onTabUpdated);
+function onTabUpdated(id, change, tab) {
+	if (change.url || change.status === 'complete') return refreshTab(tab);
+}
+if (firefox) {
+	browser.tabs.onUpdated.addListener(onTabUpdated, { urls: sites, properties: ['url', 'status'] });
+	// Returning to an already loaded tab after reloading the add-on or
+	// granting site access doesn't necessarily produce a navigation event.
+	browser.tabs.onActivated.addListener(({ tabId }) =>
+		browser.tabs.get(tabId).then(refreshTab).catch(() => {}));
+} else {
+	browser.tabs.onUpdated.addListener(onTabUpdated);
+}
 
 async function refreshButtons() {
 	const tabs = await browser.tabs.query({ url: sites });
 	await Promise.allSettled(tabs.map(updateButton));
 }
-browser.runtime.onInstalled.addListener(refreshButtons);
-browser.runtime.onStartup.addListener(refreshButtons);
-browser.storage.local.onChanged.addListener(refreshButtons);
+browser.permissions.onAdded.addListener(({ origins }) => {
+	if (origins?.length) return refreshButtons();
+});
+
+// The browser requires a user click for permissions.request(). Show the
+// settings prompt once, only if install or startup finds missing site access.
+let checkingAccess;
+async function checkSiteSetup() {
+	const { promptedForSites } = await browser.storage.local.get({ promptedForSites: false });
+	if (promptedForSites || !(await missingSites()).length) return;
+	await browser.runtime.openOptionsPage();
+	await browser.storage.local.set({ promptedForSites: true });
+}
+function initializeButtons() {
+	checkingAccess ??= checkSiteSetup().finally(() => { checkingAccess = null; });
+	return Promise.allSettled([refreshButtons(), checkingAccess]);
+}
+browser.runtime.onInstalled.addListener(initializeButtons);
+browser.runtime.onStartup.addListener(initializeButtons);
+browser.storage.local.onChanged.addListener(changes => {
+	if (Object.keys(changes).some(key => Object.hasOwn(defaults, key) || key === 'background')) return refreshButtons();
+});
+
+async function requireSiteAccess(origin) {
+	if (await hasSiteAccess(origin)) return;
+	await browser.runtime.openOptionsPage();
+	throw Error('Allow ' + new URL(origin).hostname + ' in PoB Codes settings, then try again.');
+}
 
 // The current planner exports a detached XML download. Only consume the
 // planner's new XML blob when that exact URL is used for a .xml download.
@@ -113,7 +155,7 @@ function handleMessage(message, sender) {
 			}).then(([frame]) => frame?.result);
 		}
 		if (message?.type === 'options') return browser.runtime.openOptionsPage();
-		if (message?.type === 'open-build') return importBuild(sender.tab, message.background);
+		if (message?.type === 'open-build') return activateButton(sender.tab, message);
 		return;
 	}
 	if (message?.type !== 'take-build' || sender.url !== home + '#' + message.key) return;
@@ -138,6 +180,8 @@ async function openBuild(tab, payload, background) {
 	if (home === 'https://pob.codes/' && /^https:\/\/pob\.codes\/b\/[\w-]+$/.test(payload)) {
 		return browser.tabs.create({ ...options, url: payload });
 	}
+	// Without the homepage receiver the temporary fragment would never be consumed.
+	await requireSiteAccess(viewerOrigins[0]);
 	const key = 'pob-import-' + crypto.randomUUID();
 	const destination = browser.tabs.create({ ...options, url: home + '#' + key });
 	pending.set(key, { tab: destination, payload });
@@ -150,13 +194,92 @@ async function openBuild(tab, payload, background) {
 	}
 }
 
-function reportError(message) {
+function reportResult(message, success = false) {
 	const notice = document.createElement('div');
-	notice.setAttribute('role', 'alert');
+	notice.setAttribute('role', success ? 'status' : 'alert');
 	notice.style.cssText = 'position:fixed;z-index:2147483647;right:18px;top:16px;padding:14px 18px;max-width:400px;background:#191b22;color:#fff;border:1px solid #d4a857;border-radius:8px;font:15px/1.5 system-ui';
 	notice.textContent = 'PoB Codes - ' + message;
 	document.documentElement.append(notice);
-	setTimeout(() => notice.remove(), 8500);
+	setTimeout(() => notice.remove(), success ? 2500 : 8500);
+}
+
+// Resolve a linked export without submitting it to the share API.
+async function linkedCode(link) {
+	const url = new URL(link);
+	const id = url.pathname.split('/').at(-1);
+	const game = url.pathname.split('/')[1];
+	const raw = {
+		'pobb.in': 'https://pobb.in/pob/' + id,
+		'poe.ninja': 'https://poe.ninja/' + game + '/pob/raw/' + id,
+		'maxroll.gg': 'https://maxroll.gg/poe/api/pob/' + id,
+		'pob.codes': 'https://api.pob.codes/' + id + '/raw'
+	}[url.hostname];
+	try {
+		if (!raw) throw Error();
+		const response = await fetch(raw, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(12000) });
+		if (!response.ok) throw Error();
+		return await validateBuildCode((await response.text()).trim());
+	} catch {
+		throw Error('Could not read the linked PoB code. Open the build link and try again.');
+	}
+}
+
+// Chrome's service worker has no clipboard. Write from the original tab in
+// the extension's isolated world, and only while it is still the selected build.
+async function copyCode(page, code) {
+	const current = () => location.href === page && document.hasFocus();
+	if (!current()) return false;
+	const id = 'pob-codes-confirm-copy';
+	document.getElementById(id)?.remove();
+	try {
+		await navigator.clipboard.writeText(code);
+		return true;
+	} catch {
+		if (!current()) return false;
+	}
+
+	// A browser icon click or a slow export may lack page activation. Keep
+	// the code in the isolated world until a fresh click, never in the DOM.
+	const host = document.createElement('div');
+	host.id = id;
+	host.style.cssText = 'all:initial!important;position:fixed!important;z-index:2147483647!important;right:16px!important;top:16px!important';
+	const shadow = host.attachShadow({ mode: 'closed' });
+	const panel = document.createElement('div');
+	panel.style.cssText = 'background:#191b22;color:white;border:1px solid #d4a857;border-radius:8px;padding:12px;font:15px/1.5 system-ui;max-width:320px';
+	panel.setAttribute('role', 'status');
+	const confirm = document.createElement('button');
+	confirm.type = 'button';
+	confirm.textContent = 'Copy PoB code';
+	confirm.style.cssText = 'margin-left:12px;padding:6px 12px;border:1px solid #c99e49;border-radius:6px;background:#352e21;color:#ffcf60;font:inherit;cursor:pointer';
+	const dismiss = document.createElement('button');
+	dismiss.type = 'button';
+	dismiss.textContent = 'Dismiss';
+	dismiss.style.cssText = 'padding:6px;border:none;background:none;color:#d8dee8;font:inherit;cursor:pointer';
+	const expire = () => {
+		code = null;
+		host.remove();
+	};
+	dismiss.addEventListener('click', expire);
+	confirm.addEventListener('click', async event => {
+		if (!event.isTrusted || !code || !host.isConnected || confirm.disabled) return;
+		event.stopPropagation();
+		confirm.disabled = true;
+		if (!current()) return expire();
+		try {
+			await navigator.clipboard.writeText(code);
+			panel.textContent = 'PoB Codes - PoB code copied';
+			setTimeout(() => host.remove(), 2500);
+		} catch {
+			panel.textContent = 'Could not copy. Allow clipboard writes in PoB Codes settings and try again.';
+		} finally {
+			code = null;
+		}
+	});
+	panel.append('PoB Codes', confirm, dismiss);
+	shadow.append(panel);
+	document.documentElement.append(host);
+	setTimeout(expire, 30000);
+	return 'confirm';
 }
 
 function sourceFiles(url) {
@@ -166,8 +289,14 @@ function sourceFiles(url) {
 	return files;
 }
 
-async function importBuild(tab, forceBackground) {
-	if (!buildPage(tab.url) || working.has(tab.id)) return;
+async function activateButton(tab, { shift, ctrl, alt, middle } = {}) {
+	const prefs = await readPreferences();
+	const key = shift ? 'shiftAction' : ctrl ? 'ctrlAction' : alt ? 'altAction' : middle ? 'middleAction' : 'clickAction';
+	return importBuild(tab, prefs[key]);
+}
+
+async function importBuild(tab, action) {
+	if (!['open', 'background', 'copy'].includes(action) || !buildPage(tab?.url) || working.has(tab.id)) return;
 	working.add(tab.id);
 	const target = { tabId: tab.id };
 	try {
@@ -178,17 +307,32 @@ async function importBuild(tab, forceBackground) {
 		if (error) throw Error(error);
 		const current = await browser.tabs.get(tab.id);
 		if (!payload || page !== tab.url || current.url !== page) throw Error('The build changed. Wait for it to load and click again.');
-		const prefs = await readPreferences();
-		await openBuild(current, payload, forceBackground || prefs.background);
+		if (action === 'copy') {
+			const code = payload.startsWith('https://') ? await linkedCode(payload) : payload;
+			const [result] = await browser.scripting.executeScript({ target, func: copyCode, args: [page, code] });
+			if (result?.result === 'confirm') return;
+			if (!result?.result) throw Error('Could not copy the PoB code. Keep this tab active and retry, or allow clipboard access in PoB Codes settings.');
+			await browser.scripting.executeScript({ target, func: reportResult, args: ['PoB code copied', true] });
+		} else {
+			await openBuild(current, payload, action === 'background');
+		}
 	} catch (error) {
-		await browser.scripting.executeScript({ target, func: reportError, args: [error.message] }).catch(() => {});
+		await browser.scripting.executeScript({ target, func: reportResult, args: [error.message] }).catch(() => {});
 	} finally {
 		working.delete(tab.id);
 	}
 }
 
-if (firefox) browser.pageAction.onClicked.addListener((tab, click) => {
-	const background = click.button === 1 || click.modifiers.some(key => key === 'Ctrl' || key === 'Command');
-	return importBuild(tab, background);
+if (firefox) browser.pageAction.onClicked.addListener((tab, { button, modifiers }) => {
+	return activateButton(tab, {
+		shift: modifiers.includes('Shift'), ctrl: modifiers.includes('Ctrl') || modifiers.includes('Command'),
+		alt: modifiers.includes('Alt'), middle: button === 1
+	});
 });
-else browser.action.onClicked.addListener(tab => importBuild(tab, false));
+else browser.action.onClicked.addListener(tab => activateButton(tab));
+
+browser.commands.onCommand.addListener(async (command, tab) => {
+	if (command !== 'open-build' && command !== 'copy-code') return;
+	if (!tab) [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+	return importBuild(tab, command === 'copy-code' ? 'copy' : 'open');
+});

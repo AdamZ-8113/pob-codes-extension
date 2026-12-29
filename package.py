@@ -35,6 +35,9 @@ def pack_lookup(name):
 
 def shared_files():
     files = {name: (SRC / name).read_bytes() for name in STATIC}
+    validation = (SRC / "validate.js").read_bytes()
+    for name in ("source.js", "background.js"):
+        files[name] = validation + b"\n" + files[name]
     common = "\n".join([
         "globalThis.pobCodesPlanner = async function (path, request) {",
         "\t'use strict';",
@@ -99,7 +102,7 @@ def source_files():
         "tests/import.test.mjs", "tools/lookups.lua", "tools/refresh_data.py",
         *(f"src/{name}" for name in STATIC),
         "src/chrome-worker.js", "src/maxroll.js", "src/maxroll-notes.js", "src/mobalytics-notes.js",
-        "src/poe2.js", *(f"src/icons/{size}.png" for size in (16, 32, 48, 128)),
+        "src/poe2.js", "src/validate.js", *(f"src/icons/{size}.png" for size in (16, 32, 48, 128)),
     ]
     return {name: (ROOT / name).read_bytes() for name in names}
 

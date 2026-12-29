@@ -6,12 +6,11 @@
 	const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 	const exportLink = /^https:\/\/(?:pob\.codes\/b\/[\w-]+|pobb\.in\/(?:~[\w-]+\/)?[\w-]+|poe\.ninja\/poe[12]\/pob\/[\w-]+|maxroll\.gg\/poe\/pob\/[\w-]+)\/?$/;
 	const maxPath = /^\/(poe2?)\/pob\/([\w-]+)\/?$/;
-	const codePattern = /^e[\w+\/-]{40,}={0,2}$/;
 
 	function fields() {
 		for (const field of document.querySelectorAll('textarea[readonly],input[readonly]')) {
 			const text = field.value.trim();
-			if (codePattern.test(text)) return text;
+			if (looksLikeCode(text)) return text;
 		}
 	}
 
@@ -23,6 +22,49 @@
 			await sleep(250);
 		}
 		throw Error(message);
+	}
+
+	// New character pages expose "Open in PoB" instead of a code field.
+	// Follow the same fixed raw route as PoB's protocol handler. Compare
+	// identifiers against the page so a stale link can't select another build.
+	function ninjaCharacterExport() {
+		const character = path.match(/\/(poe[12])\/(?:builds|profile)\/.+\/character\/([^/]+)\/([^/]+)\/?$/);
+		if (!character) return;
+		const [, game, account, name] = character;
+		const scheme = game === 'poe2' ? 'pob2' : 'pob';
+		const prefix = scheme + '://poeninja/overview/code?';
+		for (const link of document.querySelectorAll('a[href^="' + prefix + '"]')) {
+			if (!link.href.startsWith(prefix)) continue;
+			const query = link.href.slice(prefix.length);
+			const params = new URLSearchParams(query);
+			if (!params.get('overview') || !params.get('account') || !params.get('name')) continue;
+			// Firefox's isolated world cannot iterate URLSearchParams.keys().
+			if (!query.split('&').every(part => /^(account|name|overview|snapshot)=/.test(part))) continue;
+			if (['account', 'name', 'overview', 'snapshot'].some(key => params.getAll(key).length > 1)) continue;
+			if (params.get('snapshot') !== new URLSearchParams(location.search).get('snapshot')) continue;
+			try {
+				// The native link may encode non-ASCII names a second time.
+				if (decodeURIComponent(params.get('account')) !== decodeURIComponent(account) ||
+					decodeURIComponent(params.get('name')) !== decodeURIComponent(name)) continue;
+			} catch {
+				continue;
+			}
+			return 'https://poe.ninja/' + game + '/pob/raw/overview/code?' + query;
+		}
+	}
+
+	async function poeNinja() {
+		const value = await waitForExport(() => fields() || ninjaCharacterExport(),
+			'No PoB code or Open in PoB link found. Wait for the character to load and try again.');
+		if (looksLikeCode(value)) return value;
+		const response = await fetch(value, {
+			credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(12000)
+		});
+		if (!response.ok) throw Error('poe.ninja could not return the build. Try Copy PoB code on the character page.');
+		const code = (await response.text()).trim();
+		if (location.href !== page) throw Error('The page changed. Click again on the desired build.');
+		if (!looksLikeCode(code)) throw Error('poe.ninja did not return a PoB code. Try Copy PoB code on the character page.');
+		return code;
 	}
 
 	function linkedExport() {
@@ -55,7 +97,7 @@
 		});
 		if (response.ok) {
 			const raw = (await response.text()).trim();
-			if (codePattern.test(raw)) return raw;
+			if (looksLikeCode(raw)) return raw;
 		}
 		return waitForExport(fields, 'Maxroll did not return a PoB export for this build.');
 	}
@@ -110,7 +152,7 @@
 					const script = (await response.text()).split(marker)[1]?.split('</script>')[0];
 					const ref = /"ref":\{"kind":"short","slug":"([\w-]+)"\}/.exec(script)?.[1];
 					const original = /"code":"([\w+\/=-]+)"/.exec(script)?.[1];
-					if (ref === id && codePattern.test(original)) return original;
+					if (ref === id && looksLikeCode(original)) return original;
 				}
 			}
 			throw Error('Solved Exile left out some parts. Review its warning before exporting.');
@@ -183,8 +225,7 @@
 			case 'pobb.in':
 				if (!/^\/(?:~[\w-]+\/)?[\w-]+\/?$/.test(path)) throw Error('Open a specific pobb.in build.');
 				return waitForExport(fields, 'No build code found on this pobb.in page.');
-			case 'poe.ninja':
-				return waitForExport(fields, 'This character or build has no visible PoB export.');
+			case 'poe.ninja': return poeNinja();
 			default: throw Error('Unsupported source.');
 		}
 	}
@@ -192,21 +233,7 @@
 	// Never forward arbitrary input values or unrecognized links.
 	async function validate(value) {
 		if (value && exportLink.test(value)) return value.replace(/\/$/, '');
-		if (!value || !codePattern.test(value) || value.length > 4000000) throw Error('No supported Path of Building export was found.');
-		const bytes = Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-		const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
-		try {
-			let prefix = '';
-			while (prefix.length < 512) {
-				const { value: chunk, done } = await reader.read();
-				if (done) break;
-				prefix += new TextDecoder().decode(chunk.subarray(0, 512));
-				if (/^\s*(?:<\?xml[^>]*>\s*)?<PathOfBuilding2?(?:\s|>)/.test(prefix)) return value;
-			}
-			throw Error('This export does not contain a Path of Building build.');
-		} finally {
-			await reader.cancel();
-		}
+		return validateBuildCode(value);
 	}
 
 	try {

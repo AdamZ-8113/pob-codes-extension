@@ -8,12 +8,9 @@
 	root.style.visibility = 'hidden';
 	try {
 		const payload = await browser.runtime.sendMessage({ type: 'take-build', key });
-		if (!payload) {
-			root.style.removeProperty('visibility');
-			return;
-		}
 		window.stop();
 		history.replaceState(null, '', '/');
+		if (!payload) throw Error('This temporary import link has expired.');
 		document.title = 'Opening build - PoB Codes';
 		const response = await fetch('https://api.pob.codes/pob', {
 			method: 'POST',

@@ -15,8 +15,15 @@
 		<img src="pobfavicon.svg" width="52" height="52" alt="">
 		<div><h1>PoB Codes</h1><p>Extension settings</p></div>
 		<span id="saved" role="status">Changes save automatically</span>
-		<button id="reset" type="button">Reset defaults</button>
+		<button id="reset" type="button">Reset button settings</button>
 	</header>
+	<details id="site-access">
+		<summary>Site permissions <span id="site-count" role="status"></span></summary>
+		<p id="site-help">Allow access to show the button on build sites and open builds on pob.codes.</p>
+		<div id="site-list"></div>
+		<button id="allow-sites" type="button" hidden>Allow all missing sites</button>
+		<p id="site-result" role="status"></p>
+	</details>
 	<div class="layout">
 		<form autocomplete="off">
 			<fieldset>
@@ -40,12 +47,8 @@
 				<output for="size" id="pixels"></output>
 				<input type="range" id="size" name="size" min="32" max="96" step="4">
 			</div>
-			<fieldset>
-				<legend>When a build opens</legend>
-				<div class="choices">
-					<label><input type="radio" name="tab" value="active"><span>Switch to new tab</span></label>
-					<label><input type="radio" name="tab" value="background"><span>Open in background</span></label>
-				</div>
+			<fieldset id="clicks">
+				<legend>Click actions</legend>
 			</fieldset>
 		</form>
 		<aside>
@@ -74,7 +77,15 @@
 				</div>
 			</div>
 			<p id="tip"></p>
-			<p id="shortcut">Ctrl-click or middle-click a button to open a build in the background.</p>
+			<h2>Keyboard shortcuts</h2>
+			<div class="command">Open in PoB Codes <kbd id="open-build"></kbd></div>
+			<div class="command">Copy PoB code <kbd id="copy-code"></kbd></div>
+			<button id="shortcuts" type="button">Manage shortcuts</button>
+			<p id="shortcut-help" hidden></p>
+			<h2>Clipboard</h2>
+			<p>Allow writes to skip the extra copy click when your browser requires one. PoB Codes never reads your clipboard.</p>
+			<button id="clipboard" type="button" disabled>Allow clipboard writes</button>
+			<p id="permission-status" role="status"></p>
 		</aside>
 	</div>
 </main>

@@ -13,7 +13,33 @@ Open Path of Exile builds on [pob.codes](https://pob.codes/) directly from a bui
 - **From a build page**, click the PoB Codes icon in the bottom-right corner. The build opens in a new tab.
 - **From a link**, paste a public build URL on [pob.codes](https://pob.codes/) and choose **Open Build**. If you already had pob.codes open when you installed the extension, refresh the page first.
 
-Right-click the floating icon to change its size or position, or to open builds in the background by default.
+## Site permissions
+
+If access is missing at installation, update or browser startup, PoB Codes opens settings once. Under **Site permissions**, choose **Allow all missing sites** or allow individual sites. Clipboard access is separate and optional.
+
+If the button is missing, open PoB Codes settings from your browser's extensions menu and allow the build site. Allow **pob.codes** to open builds, then retry from the original build page. A temporary `#pob-import-` URL expires after 30 seconds.
+
+## Copy a PoB code
+
+**Shift-click** the floating icon or the Firefox address bar icon to copy the build code without opening PoB Codes. Paste it into Path of Building.
+
+Keep the build tab active until you see **PoB code copied**. If the browser needs another click, choose **Copy PoB code** on the page. You can allow clipboard writes in settings to skip that step and remove access at any time.
+
+## Clicks and keyboard shortcuts
+
+Right-click the floating icon to open settings. Under **Click actions**, you can change each gesture to open a build, open it in the background, copy its code or do nothing. Hover over the icon to see its current actions.
+
+| Gesture | Default action |
+| --- | --- |
+| Left-click | Open in PoB Codes |
+| Shift + click | Copy PoB code |
+| Ctrl or Cmd + click | Open in background |
+| Alt + click | Disabled |
+| Middle-click | Open in background |
+
+The Chrome toolbar icon uses the left-click setting. The floating icon and Firefox address bar icon support all five gestures. If you previously chose to open builds in the background, left-click keeps that preference.
+
+On a supported build page, press **Alt+P** to open a build or **Alt+C** to copy its code. Settings shows the shortcuts your browser assigned. Choose **Manage shortcuts** to change them or assign a shortcut if another extension already uses it.
 
 ## Supported sites
 
@@ -21,7 +47,7 @@ Right-click the floating icon to change its size or position, or to open builds 
 | --- | --- |
 | Mobalytics | Guides with a PoB export or a supported PoE2 planner |
 | pobb.in | Shared builds |
-| poe.ninja | Character pages and shared builds with a PoB code |
+| poe.ninja | Character pages with a PoB code or an Open in PoB link, and shared builds with a PoB code |
 | Maxroll | PoB exports, linked builds, and supported PoE2 guides and planners |
 | Solved Exile | Planner builds. Use the button on the planner page to include unsaved edits. |
 

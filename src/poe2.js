@@ -90,41 +90,55 @@
 		const cls = db.classes[tags.class];
 		if (!cls) throw Error('This guide has no recognized PoE2 class.');
 		const p = variant.passiveTree || {};
-		const idOf = slug => Number(slug?.match(/^node-(\d+)$/)?.[1]);
+		const idOf = slug => {
+			const id = Number(slug?.match(/^node-(\d+)$/)?.[1]);
+			return id <= 65535 ? id : undefined; // Two bytes per passive in the tree URL.
+		};
 		const group = name => (p[name]?.selectedSlugs || []).map(idOf).filter(Boolean);
-		const sets = [1, 2, 3].map(i => group('set' + i + 'Tree'));
+		const main = group('mainTree');
 		const ascNodes = group('ascendancyTree');
 		const asc = ascNodes.length ? cls.asc[tags.ascendancy] : [0, null, ''];
 		if (!asc) throw Error('Unrecognized ascendancy for ' + tags.class + '.');
-		const wanted = new Set([...group('mainTree'), ...ascNodes, ...sets.flat()]);
+		// Mobalytics repeats shared path nodes in its weapon branches. Marking
+		// those as exclusive disconnects everything beyond them in PoB.
+		// Maxroll's mainTree is the union, so its explicit sets take priority.
+		const mobalytics = guideSource === 'mobalytics';
+		const shared = mobalytics ? new Set([...main, ...ascNodes, cls.start, asc[1]]) : null;
+		const sets = [1, 2, 3].map(i => group('set' + i + 'Tree').filter(id => !shared?.has(id)));
+		const wanted = new Set([...main, ...ascNodes, ...sets.flat()]);
 		const connected = new Set([cls.start, asc[1]].filter(Boolean));
-		// Traverse only selected edges. An old passive can leave a disconnected island.
 		for (const id of connected) {
 			for (const other of db.links[id] || []) if (wanted.has(other)) connected.add(other);
 		}
-		const dropped = [...wanted].filter(id => !connected.has(id));
-		if (dropped.length) warn('Missing or disconnected passives omitted: ' + dropped.join(', '));
+		// Preserve the final Mobalytics selection even if the guide author
+		// refunded travel nodes or our bundled tree differs from the guide.
+		const allocated = mobalytics ? new Set([...connected, ...wanted]) : connected;
+		const missing = [...wanted].filter(id => !connected.has(id));
+		if (missing.length) {
+			const message = mobalytics ? 'Check missing or disconnected passives: ' : 'Missing or disconnected passives omitted: ';
+			warn(message + missing.join(', '));
+		}
 		if (p.jewels && Object.keys(p.jewels).length) warn('Check jewel sockets manually.');
 		if (p.choiceNodes && Object.keys(p.choiceNodes).length) warn('Check passive choices manually.');
 		const attrs = { str: [], dex: [], int: [] };
 		for (const choice of p.attributeNodes || []) {
 			const id = idOf(choice.nodeSlug);
-			if (connected.has(id) && db.attributes.has(id)) attrs[choice.attribute]?.push(id);
+			if (allocated.has(id) && db.attributes.has(id)) attrs[choice.attribute]?.push(id);
 		}
-		const nodes = [...connected].sort((a, b) => a - b);
+		const nodes = [...allocated].sort((a, b) => a - b);
 		const skills = nodes.filter(id => id !== cls.start && id !== asc[1]);
 		const url = base64(Uint8Array.from([0, 0, 0, 6, cls.id, asc[0], skills.length,
 			...skills.flatMap(id => [id >> 8, id & 255]), 0, 0]));
 		const children = [element('URL', {}, 'https://www.pathofexile.com/passive-skill-tree/' + url)];
 		const counts = sets.map((set, i) => {
-			const chosen = set.filter(id => connected.has(id));
+			const chosen = set.filter(id => allocated.has(id));
 			if (chosen.length) children.push(element('WeaponSet' + (i + 1), { nodes: chosen }));
 			return chosen.length;
 		});
-		const sockets = (variant.socketItems || []).filter(s => connected.has(s.nodeId)).map(s => element('Socket', s));
+		const sockets = (variant.socketItems || []).filter(s => allocated.has(s.nodeId)).map(s => element('Socket', s));
 		children.push(element('Sockets', {}, sockets.join('')), element('Overrides', {}, element('AttributeOverride',
 			{ strNodes: attrs.str, dexNodes: attrs.dex, intNodes: attrs.int })));
-		const points = skills.length - ascNodes.filter(id => connected.has(id)).length
+		const points = skills.length - ascNodes.filter(id => allocated.has(id)).length
 			- counts.reduce((a, b) => a + b, 0) + Math.max(...counts);
 		let level = 1;
 		for (const [i, act] of db.acts.entries()) {
@@ -174,7 +188,7 @@
 				level: Number(entry.level) || auto || 1, quality: Number(entry.quality) || 0, enabled: true });
 		}
 		return groups.map(g => {
-			const enabled = n => !g.weaponSet || g.weaponSet === 'set' + n;
+			const enabled = n => !g.weaponSet || g.weaponSet === 'all' || g.weaponSet === 'set' + n;
 			return element('Skill', { enabled: true, set1: enabled(1), set2: enabled(2), set3: enabled(3), mainActiveSkill: 1 },
 				[g.activeSkill, ...(g.subSkills || [])].filter(Boolean).map(gem).join(''));
 		}).join('');

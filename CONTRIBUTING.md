@@ -8,15 +8,15 @@ Use Python 3.10+ and Node.js 22+. The reference build uses Python 3.14.2 and Nod
 2. Open a terminal in the folder containing `package.py`.
 3. Run `python package.py`. If your system uses `python3`, run `python3 package.py` instead.
 
-The command creates `PoB-Codes-Firefox-1.3.0.zip`, `PoB-Codes-Chrome-1.3.0.zip`, `Chrome-unpacked-1.3.0/` and `PoB-Codes-Firefox-Source-1.3.0.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
+The command creates `PoB-Codes-Firefox-1.4.0.zip`, `PoB-Codes-Chrome-1.4.0.zip`, `Chrome-unpacked-1.4.0/` and `PoB-Codes-Firefox-Source-1.4.0.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
 
 Packaging works offline with the checked-in lookup tables. A separate Path of Building checkout is only needed to [refresh the game data](data/README.md).
 
 ### Local button and URL tests
 
 Run `python package.py --local --test` for separate **PoB Codes (Local)** packages.
-Load the unpacked `dist/PoB-Codes-Chrome-1.3.0-local/` folder in Chrome or the
-`dist/PoB-Codes-Firefox-1.3.0-local.zip` temporary add-on in Firefox.
+Load the unpacked `dist/PoB-Codes-Chrome-1.4.0-local/` folder in Chrome or the
+`dist/PoB-Codes-Firefox-1.4.0-local.zip` temporary add-on in Firefox.
 Disable the store copy while testing so the two buttons do not overlap.
 Refresh `http://localhost:3000/`, paste a supported public build URL and click
 **Open Build** or press Enter. The extension opens the requested build in a
@@ -47,9 +47,14 @@ The standard packages accept imports only from the https://pob.codes/ homepage.
 
 Run `python package.py --test` to rebuild both ZIPs and run the offline tests against each package. For changes to a site integration, add a small synthetic example to [the tests](tests/import.test.mjs).
 
+For button or permission changes, test an upgrade in an isolated profile in each browser. Set a custom corner, size and background opening in 1.3.0, then load the new package under the same extension ID. Reload the unpacked extension in Chrome's extensions manager after replacing its files. Check that it stays enabled and opens builds with the saved preferences before granting clipboard access.
+
+Check Shift + click by pasting into an empty field. Test denying, granting and removing clipboard write access, and confirm a failed copy never opens a share tab. Remap the clicks, check the tooltip and reset the button settings. Verify both browser commands and the shortcut manager independently of the button settings.
+
 ## Source files
 
-- [background.js](src/background.js) handles supported URLs, button placement and the handoff to the new tab.
+- [preferences.js](src/preferences.js) defines click actions, defaults, tooltips and compatibility with older settings. [options.js](src/options.js) manages the settings page, browser shortcuts and optional clipboard access.
+- [background.js](src/background.js) handles supported URLs, button placement, copying codes and the handoff to the new tab. [validate.js](src/validate.js) checks both extracted and linked codes and is bundled into the reader and background scripts.
 - [guide-form.js](src/guide-form.js) checks the submitted URL and user interaction. [guide-background.js](src/guide-background.js) manages the temporary tab and runs the same converters as the button.
 - [chrome-worker.js](src/chrome-worker.js) loads the shared scripts in Chrome and reads the Maxroll profile when the original page script is gone. Chrome 148 provides the shared browser API namespace. The PNG toolbar icons in [src/icons](src/icons) are sized copies of the project logo.
 - [source.js](src/source.js) reads and validates the export. [poe2.js](src/poe2.js) and [maxroll.js](src/maxroll.js) handle planner conversions.

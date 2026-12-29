@@ -8,6 +8,34 @@ Open Path of Exile builds on [pob.codes](https://pob.codes/) directly from a bui
 
 [Install for Firefox](https://addons.mozilla.org/en-US/firefox/addon/pob-codes/) or [install for Chrome](https://chromewebstore.google.com/detail/pob-codes/jkcchjcpcldfhjfacjnggiicpjjpccpe) on desktop.
 
+### Try the 1.4.0 pre-release
+
+Use the browser downloads below or find them under **Assets** on the [1.4.0 release page](https://github.com/AdamZ-8113/pob-codes-extension/releases/tag/v1.4.0). Skip the **Source code** archives. No build tools are needed.
+
+If you already use PoB Codes, temporarily disable the store version while testing.
+
+#### Chrome 148 or newer
+
+1. [Download the Chrome ZIP](https://github.com/AdamZ-8113/pob-codes-extension/releases/download/v1.4.0/PoB-Codes-Chrome-1.4.0.zip) and extract it into a folder you can keep.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the extracted folder containing `manifest.json`.
+
+Chrome keeps the extension installed across restarts. To update it manually, replace the extracted files and click **Reload** on the extension card.
+
+#### Firefox 140 or newer
+
+1. [Download the Firefox ZIP](https://github.com/AdamZ-8113/pob-codes-extension/releases/download/v1.4.0/PoB-Codes-Firefox-1.4.0.zip) and leave it zipped.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on** and select the ZIP.
+
+Firefox removes the temporary add-on when it restarts. Repeat steps 2 and 3 to try it again.
+
+#### Test a build
+
+In **Site permissions**, allow the build site and **pob.codes**. Refresh any open build tabs. Click the floating button to open a build or Shift-click to copy its PoB code.
+
+When you're done, remove the test copy from the same browser page and re-enable the store version for automatic updates.
+
 ## Open a build
 
 - **From a build page**, click the PoB Codes icon in the bottom-right corner. The build opens in a new tab.

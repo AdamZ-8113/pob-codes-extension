@@ -1,0 +1,107 @@
+name: Store updates
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Only submit sends a new version to review and public distribution
+        type: choice
+        options: [dry-run, status, submit]
+        default: dry-run
+        required: true
+      stores:
+        description: Store selection
+        type: choice
+        options: [both, chrome, firefox]
+        default: both
+        required: true
+      version:
+        description: Exact version in src/manifest.json (e.g. 1.5.0)
+        type: string
+        required: true
+      commit:
+        description: Full main commit SHA to release
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-store-updates
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository_id == '1495683121' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/validate.yml
+    with:
+      version: ${{ inputs.version }}
+      commit: ${{ inputs.commit }}
+
+  chrome:
+    needs: validate
+    if: (inputs.mode == 'submit' || inputs.mode == 'status') && (inputs.stores == 'both' || inputs.stores == 'chrome')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: chrome-store
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Check Chrome configuration
+        env:
+          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          PUBLISHER: ${{ vars.CWS_PUBLISHER_ID }}
+        run: |
+          if [[ -z "$PROVIDER" || -z "$ACCOUNT" || -z "$PUBLISHER" ]]; then
+            echo "::error::Set all three chrome-store variables as described in RELEASING.md"
+            exit 1
+          fi
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Chrome Web Store
+        env:
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          VERSION: ${{ inputs.version }}
+          MODE: ${{ inputs.mode }}
+        run: node .github/scripts/stores.mjs chrome
+
+  firefox:
+    needs: validate
+    if: (inputs.mode == 'submit' || inputs.mode == 'status') && (inputs.stores == 'both' || inputs.stores == 'firefox')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: firefox-store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Firefox Add-ons
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          VERSION: ${{ inputs.version }}
+          MODE: ${{ inputs.mode }}
+        run: node .github/scripts/stores.mjs firefox

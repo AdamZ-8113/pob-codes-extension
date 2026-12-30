@@ -2,7 +2,7 @@
 
 # PoB Codes
 
-Open Path of Exile 1 and 2 builds on [pob.codes](https://pob.codes/) or in the Path of Building desktop app. You can also copy the PoB code directly from a guide or planner to your clipboard. No data is collected by the extension.
+Open Path of Exile 1 and 2 builds on [pob.codes](https://pob.codes/) or in the Path of Building desktop app. You can also copy the PoB code directly from a guide or planner to your clipboard. No data is collected other than the build code.
 
 Official Links : [Chrome Extension](https://chromewebstore.google.com/detail/pob-codes/jkcchjcpcldfhjfacjnggiicpjjpccpe) | [Firefox Extension](https://addons.mozilla.org/en-US/firefox/addon/pob-codes/)
 

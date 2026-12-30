@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import tempfile
 import zipfile
-import zlib
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
@@ -21,15 +20,13 @@ STATIC = (
 def pack_lookup(name):
     data = json.loads((ROOT / "data" / f"{name}.json").read_text("utf-8"))
     raw = json.dumps(data, separators=(",", ":")).encode()
-    if name == "poe2":
-        # Preserve the original converter's Node compression for byte-identical builds.
-        compressed = subprocess.run(
-            ["node", "-e", "process.stdout.write(require('node:zlib').deflateSync("
-             "require('node:fs').readFileSync(0), {level: 9}))"],
-            input=raw, stdout=subprocess.PIPE, check=True,
-        ).stdout
-    else:
-        compressed = zlib.compress(raw, 9)
+    # Use the same Node compressor for both embedded tables. Python's system
+    # zlib can otherwise produce different JavaScript on Linux and Windows.
+    compressed = subprocess.run(
+        ["node", "-e", "process.stdout.write(require('node:zlib').deflateSync("
+         "require('node:fs').readFileSync(0), {level: 9}))"],
+        input=raw, stdout=subprocess.PIPE, check=True,
+    ).stdout
     return base64.b64encode(compressed).decode("ascii")
 
 

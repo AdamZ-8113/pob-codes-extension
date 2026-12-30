@@ -60,6 +60,7 @@ test('Firefox sends the tested package, source, and then translated notes', asyn
 	assert.deepEqual(calls.map(c => c.method), ['GET', 'POST', 'GET', 'POST', 'PATCH']);
 	assert.equal(calls[1].body.get('channel'), 'listed');
 	assert.equal(await calls[1].body.get('upload').text(), 'extension');
+	assert.equal(calls[2].path, '/addons/upload/' + uuid + '/?full_check=true&addon=3165733');
 	assert.equal(calls[3].body.get('upload'), uuid);
 	assert.equal(await calls[3].body.get('source').text(), 'source');
 	assert.equal(calls[3].path, '/addons/addon/open-build@pob.codes/versions/');

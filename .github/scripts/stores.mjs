@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const chromeId = 'jkcchjcpcldfhjfacjnggiicpjjpccpe';
 const amoId = 'open-build@pob.codes';
+const amoListing = 3165733;
 const versionPattern = /^\d+\.\d+\.\d+$/;
 
 function check(ok, message) {
@@ -122,9 +123,17 @@ export async function firefox(api, mode, version, zip, source, notes) {
 	const { uuid } = await api('/addons/upload/', 'POST', form);
 	check(/^[a-f0-9-]{32,36}$/i.test(uuid), 'Missing AMO upload ID.');
 	const upload = await poll(async () => {
-		const result = await api('/addons/upload/' + uuid + '/?full_check=true');
+		// Without the existing listing AMO checks for a new add-on and rejects our own ID.
+		const result = await api('/addons/upload/' + uuid + '/?full_check=true&addon=' + amoListing);
 		return result.processed && result;
 	});
+	if (!upload.valid) {
+		const codes = (upload.validation?.messages ?? [])
+			.filter(m => m.type === 'error' || m.id?.[0] === 'submission')
+			.map(m => Array.isArray(m.id) ? m.id.join('.') : m.id)
+			.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_.-]{1,100}$/.test(id));
+		if (codes.length) report('AMO validation codes: ' + codes.slice(0, 10).join(', '));
+	}
 	check(upload.valid && !upload.submitted && upload.channel === 'listed' && upload.version === version,
 		'AMO did not validate the expected listed version. No version created.');
 	const create = new FormData();

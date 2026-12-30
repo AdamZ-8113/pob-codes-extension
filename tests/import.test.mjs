@@ -59,6 +59,7 @@ function ninjaPage(...links) {
 
 test('poe.ninja character links preserve the native encoding and ignore search fragments', async () => {
 	for (const [game, scheme, name, snapshot] of [['poe2', 'pob2', '跳跳虎', ''], ['poe1', 'pob', 'Example', 'day-2']]) {
+		const payload = game === 'poe1' ? encode('<PathOfBuilding><Build level="90"/></PathOfBuilding>') : code;
 		const user = 'Test-1234';
 		const page = 'https://poe.ninja/' + game + '/builds/example/character/' + user + '/' + encodeURIComponent(name) +
 			(snapshot ? '?snapshot=' + snapshot : '') + '#i=6&search=items%3DHeroic%2BTragedy';
@@ -69,20 +70,54 @@ test('poe.ninja character links preserve the native encoding and ignore search f
 		const result = await extract(page, ninjaPage(link), undefined, undefined, {
 			async fetch(url, init) {
 				calls.push([url, init.credentials, init.redirect]);
-				return new Response(code + '\n');
+				return new Response(payload + '\n');
 			}
 		});
 		assert.deepEqual(calls, [['https://poe.ninja/' + game + '/pob/raw/overview/code?' + query, 'omit', 'error']]);
+		assert.equal(result.game, game);
+		assert.equal(background().desktopUri(result.desktopSource, result.game), link);
 		assert.equal(result.page, page);
-		assert.equal(result.payload, code);
+		assert.equal(result.payload, payload);
 	}
+});
+
+test('poe.ninja PoE1 preserves the ladder type and time machine selection for desktop and web imports', async () => {
+	const base = 'https://poe.ninja/poe1/builds/covens/character/Test-1412/Example';
+	const query = 'account=Test-1412&name=Example&overview=covens&type=';
+	const payload = encode('<PathOfBuilding><Build level="100" ascendClassName="Elementalist"/></PathOfBuilding>');
+	const { desktopUri, sameGuide } = background();
+	for (const [search, suffix] of [['', 'exp'], ['?timemachine=week-1', 'exp&timeMachine=week-1'],
+		['?type=depthsolo&timemachine=day-2', 'depthsolo&timeMachine=day-2']]) {
+		const page = base + search + '#i=3&search=class%3DElementalist';
+		const link = 'pob://poeninja/overview/code?' + query + suffix;
+		const raw = 'https://poe.ninja/poe1/pob/raw/overview/code?' + query + suffix;
+		const result = await extract(page, ninjaPage(link), undefined, undefined, {
+			setTimeout: fn => fn(), fetch: async url => { assert.equal(url, raw); return new Response(payload); }
+		});
+		assert.equal(result.payload, payload);
+		assert.equal(result.game, 'poe1');
+		assert.equal(desktopUri(result.desktopSource, result.game), link);
+		assert.equal(sameGuide(page, base + search), true);
+	}
+	assert.equal(sameGuide(base, base + '?timemachine=day-2'), false);
+	assert.equal(sameGuide(base, base + '?type=depthsolo'), false);
+	const invalid = ['exp&timeMachine=day-1', 'depthsolo&timeMachine=day-2', 'exp&type=exp&timeMachine=day-2',
+		'exp&timeMachine=day-2&timeMachine=day-2', 'exp&timeMachine=day-2&redirect=other', 'exp'];
+	const stale = ninjaPage(...invalid.map(suffix => 'pob://poeninja/overview/code?' + query + suffix));
+	const result = await extract(base + '?timemachine=day-2', stale, undefined, undefined, { setTimeout: fn => fn() });
+	assert.match(result.error, /No PoB code/);
 });
 
 test('poe.ninja ignores mismatched links and never forwards an invalid response or changed character', async () => {
 	const page = 'https://poe.ninja/poe2/builds/example/character/Test-1234/Character';
 	const link = 'pob2://poeninja/overview/code?account=Test-1234&name=Character&overview=example';
+	const historical = link + '&timeMachine=day-2';
+	const past = await extract(page + '?timemachine=day-2', ninjaPage(link, historical), undefined, undefined, {
+		setTimeout: fn => fn(), fetch: async () => new Response(code)
+	});
+	assert.equal(background().desktopUri(past.desktopSource, past.game), historical);
 	const calls = [];
-	const stale = ninjaPage(link.replace('Character', 'Other'), link.replace('Test-', 'Wrong-'),
+	const stale = ninjaPage(historical, link + '&type=exp', link.replace('Character', 'Other'), link.replace('Test-', 'Wrong-'),
 		link + '&snapshot=day-2', link + '&name=Other', link.replace('pob2:', 'pob:'),
 		link.replace('poeninja/', 'poeninja.example/'), link + '&redirect=other');
 	const absent = await extract(page, stale, undefined, undefined, {
@@ -128,14 +163,33 @@ test('a truncated stream, incomplete XML or oversized export cannot be copied or
 	}
 });
 
-test('Mobalytics PoE1 hands the matching author link to the destination', async () => {
-	const link = 'https://pobb.in/Ba_RuRYb0Y_f';
+function mobalyticsGuide(pobCode) {
 	const slug = 'pohx-righteous-fire-chieftain';
-	const data = [{ game: { documents: { userGeneratedDocumentBySlug: { data: { data: { pobCode: link } } } } } }];
+	const data = [{ game: { documents: { userGeneratedDocumentBySlug: { data: { data: { pobCode } } } } } }];
 	const queries = [{ queryKey: ['builds', slug], state: { data } }];
 	const text = 'window.__PRELOADED_STATE__=' + JSON.stringify({ poeState: { apollo: { graphqlV2: { queries } } } });
-	const result = await extract('https://mobalytics.gg/poe/builds/' + slug, { scripts: [{ text }] });
+	return extract('https://mobalytics.gg/poe/builds/' + slug, { scripts: [{ text }] });
+}
+
+test('Mobalytics PoE1 hands the matching author link to the destination', async () => {
+	const link = 'https://pobb.in/Ba_RuRYb0Y_f';
+	const result = await mobalyticsGuide(link);
 	assert.equal(result.payload, link);
+});
+
+test('Mobalytics accepts a doubled PoB export only when both copies match and one is complete', async () => {
+	const build = encode('<PathOfBuilding><Build level="97" className="Shadow"/></PathOfBuilding>');
+	for (const value of [build, build + build]) {
+		const result = await mobalyticsGuide(value);
+		assert.equal(result.payload, build);
+		assert.equal(result.game, 'poe1');
+	}
+	const other = encode('<PathOfBuilding><Build level="98" className="Shadow"/></PathOfBuilding>');
+	for (const value of [build + other, build + build.slice(0, -4), build.slice(0, -4).repeat(2)]) {
+		const result = await mobalyticsGuide(value);
+		assert.equal(result.payload, undefined);
+		assert.ok(result.error);
+	}
 });
 
 function mobalyticsTrees(...trees) {
@@ -402,7 +456,7 @@ function background(overrides = {}) {
 			{ action: overrides.action || { onClicked: event } })
 	};
 	const context = vm.createContext({
-		browser, crypto, URL, AbortSignal, Blob, DecompressionStream, TextDecoder, atob,
+		browser, crypto, URL, URLSearchParams, AbortSignal, Blob, DecompressionStream, TextDecoder, atob,
 		setTimeout, clearTimeout, fetch: async file => new Response(read(file)),
 		importScripts: (...files) => files.forEach(file => vm.runInContext(read(file), context))
 	});
@@ -464,18 +518,22 @@ test('browser action opens a new tab and hands the export to that tab once', asy
 	assert.equal(await take(destination.id), null);
 });
 
-function copyFixture(payload = code) {
+function copyFixture(payload = code, game = 'poe2') {
 	const tab = { id: 7, active: true, url: 'https://mobalytics.gg/poe/builds/guide' };
 	const writes = [], notices = [], opened = [];
 	let click, command, reads = 0;
 	const context = background({
 		command: { addListener(fn) { command = fn; } },
 		action: { onClicked: { addListener(fn) { click = fn; } } },
-		tabs: { get: async () => tab, query: async () => [tab], create: async options => opened.push(options) },
+		tabs: { get: async () => tab, query: async () => [tab], create: async options => {
+			const destination = { ...options, id: 8 };
+			opened.push(destination);
+			return destination;
+		} },
 		scripting: { executeScript: async ({ files, func, args }) => {
 			if (files) {
 				reads++;
-				return [{ result: { page: tab.url, payload } }];
+				return [{ result: { page: tab.url, payload, game } }];
 			}
 			if (func === context.reportResult) notices.push([...args]);
 			else return [{ result: await func(...args) }];
@@ -491,14 +549,196 @@ function copyFixture(payload = code) {
 	return { context, press, floating, writes, notices, opened, tab, command, reads: () => reads };
 }
 
-test('1.4 keeps the 1.3 required permissions and site access, with optional writes only', () => {
+test('store builds keep the 1.4 permissions and site access, with optional writes only', () => {
+	assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 	assert.deepEqual(manifest.permissions, ['scripting', 'storage']);
+	assert.equal(manifest.optional_host_permissions, undefined);
 	assert.deepEqual(manifest.optional_permissions, ['clipboardWrite']);
 	assert.deepEqual(manifest.host_permissions, ['https://mobalytics.gg/*', 'https://pobb.in/*', 'https://poe.ninja/*',
 		'https://maxroll.gg/*', 'https://app.solvedexile.com/*']);
 	if (!localPackage) assert.deepEqual(manifest.content_scripts.map(script => script.matches), [['https://pob.codes/']]);
 	if (manifest.page_action) assert.deepEqual(manifest.browser_specific_settings.gecko.data_collection_permissions.required,
 		['websiteContent', 'browsingActivity']);
+});
+
+test('desktop links use only known site IDs for the game in the export', async () => {
+	const { desktopUri } = background();
+	for (const [game, tag, scheme] of [['poe1', 'PathOfBuilding', 'pob'], ['poe2', 'PathOfBuilding2', 'pob2']]) {
+		const value = encode('<' + tag + '><Build level="83"/></' + tag + '>');
+		const source = await extract('https://pobb.in/~player/a-B_1', { querySelectorAll: () => [{ value }] });
+		assert.equal(source.game, game);
+		assert.equal(desktopUri(source.page, source.game), scheme + '://pobbin/a-B_1');
+		assert.equal(desktopUri('https://pob.codes/b/Example', game), scheme + '://pobcodes/Example');
+		assert.equal(desktopUri('https://poe.ninja/' + game + '/pob/id', game), scheme + '://poeninja/id');
+		const path = '/' + (game === 'poe1' ? 'poe' : 'poe2');
+		const href = 'https://maxroll.gg' + path + '/pob/ID-5';
+		const link = { href, pathname: path + '/pob/ID-5', origin: 'https://maxroll.gg',
+			closest: () => null, textContent: 'Open in PoB' };
+		const guide = await extract('https://maxroll.gg' + path + '/build-guides/x', {
+			querySelectorAll: selector => selector.startsWith('main ') ? [link] : []
+		}, undefined, undefined, { fetch: async () => new Response(value) });
+		assert.equal(guide.desktopSource, href);
+		assert.equal(desktopUri(guide.desktopSource, guide.game), scheme + '://maxroll/ID-5');
+	}
+	for (const url of ['https://pobb.in.example.com/x', 'https://other@pobb.in/x', 'https://pobb.in/a%2Fb',
+		'https://maxroll.gg/poe/pob/id', 'https://poe.ninja/poe1/pob/id', 'https://pob.codes/b/a/other',
+		'https://poe.ninja/poe2/pob/raw/overview/code?name=test&account=a&overview=1&name=other',
+		'https://poe.ninja/poe2/pob/raw/overview/code?name=test&account=a&overview=1&redirect=x']) {
+		assert.equal(desktopUri(url, 'poe2'), undefined);
+	}
+});
+
+test('direct desktop actions skip uploads and the clipboard, including remapped browser clicks', async () => {
+	const { context, tab, floating, press, opened, writes } = copyFixture('https://pobb.in/~user/example');
+	const launches = [];
+	context.fetch = async url => {
+		assert.equal(url, 'https://pobb.in/pob/example');
+		return new Response(code);
+	};
+	context.launchDesktop = (...args) => { launches.push(args); return true; };
+	await floating({ alt: true });
+	if (manifest.page_action) await press(['Alt']);
+	context.browser.storage.local.get = async defaults => ({ ...defaults, clickAction: 'desktop' });
+	await press([]);
+	assert.equal(launches.length, manifest.page_action ? 3 : 2);
+	for (const args of launches) assert.deepEqual(args, [tab.url, 'pob2://pobbin/example', code, null, true]);
+	assert.deepEqual(opened, []);
+	assert.deepEqual(writes, []);
+	context.fetch = async () => new Response('broken');
+	await floating({ alt: true });
+	assert.equal(launches.length, manifest.page_action ? 3 : 2);
+	assert.deepEqual(opened, []);
+});
+
+test('desktop upload is bound to an inactive tab and closes it before launching on the original page', async () => {
+	for (const scenario of ['success', 'hidden URL', 'switched', 'navigated', 'repurposed', 'closed', 'invalid', 'timeout']) {
+		const { context, floating, opened, writes, tab } = copyFixture();
+		const events = [];
+		let expire, removed;
+		context.setTimeout = fn => { expire = fn; };
+		context.launchDesktop = (...args) => events.push(args);
+		const tabs = context.browser.tabs;
+		tabs.onRemoved = {
+			addListener(fn) { removed = fn; },
+			removeListener(fn) { assert.equal(fn, removed); removed = null; }
+		};
+		tabs.get = async id => id === tab.id ? tab : scenario === 'hidden URL' ? { id } : opened[0];
+		tabs.remove = async id => events.push(id);
+		const click = floating({ alt: true });
+		await new Promise(setImmediate);
+		assert.equal(opened.length, 1);
+		const [helper] = opened;
+		assert.equal(helper.active, false);
+		assert.ok(!helper.url.includes(code));
+		const key = new URL(helper.url).hash.slice(1);
+		const send = (type, id = helper.id) => context.handleMessage({
+			type, key, id: scenario === 'invalid' ? 'bad/id' : 'example'
+		}, { frameId: 0, tab: { id }, url: helper.url });
+		tabs.sendMessage = async (id, msg, opts) => id === helper.id && opts.frameId === 0 &&
+			msg.type === 'verify-upload' && msg.key === key;
+		assert.equal(await send('take-build', 9), undefined);
+		assert.equal(await send('desktop-result'), undefined);
+		assert.deepEqual(structuredClone(await send('take-build')), { payload: code, desktop: true });
+		assert.equal(await send('take-build'), undefined);
+		assert.equal(await send('desktop-result', 9), undefined);
+		if (scenario === 'switched') tab.active = false;
+		if (scenario === 'navigated') tab.url += '/other';
+		if (scenario === 'repurposed') helper.url = home + 'b/other';
+		if (scenario === 'closed') {
+			tabs.get = async id => { if (id === tab.id) return tab; throw Error('Closed'); };
+			removed(helper.id);
+		} else if (['repurposed', 'timeout'].includes(scenario)) expire();
+		else assert.equal(await send('desktop-result'), true);
+		await click;
+		assert.equal(removed, null);
+		assert.equal(await send('desktop-result'), undefined);
+		const failed = ['invalid', 'timeout', 'closed', 'repurposed'].includes(scenario);
+		const expected = ['repurposed', 'closed'].includes(scenario) ? [] : [helper.id];
+		if (scenario !== 'navigated') expected.push([tab.url, localPackage || failed ? null : 'pob2://pobcodes/example',
+			code, failed ? null : home + 'b/example', tab.active]);
+		assert.deepEqual(events, expected, scenario);
+		assert.deepEqual(writes, []);
+	}
+});
+
+test('desktop notification counts down to a four-second deadline even after a delayed tick', () => {
+	const { context, tab } = copyFixture();
+	let now = 0, tick, next, timer, host, dismiss;
+	context.performance = { now: () => now };
+	context.setTimeout = (fn, delay) => { tick = fn; next = now + delay; return 1; };
+	context.clearTimeout = () => { next = null; };
+	context.document.documentElement = { append(node) { host = node; } };
+	context.document.createElement = () => ({
+		style: {}, isConnected: true, attachShadow() { return this; }, append() {},
+		remove() { this.isConnected = false; },
+		setAttribute(name, value) { if (value === 'timer') timer = this; },
+		addEventListener(type, fn) { if (this.textContent === 'Dismiss') dismiss = fn; }
+	});
+	const show = () => context.launchDesktop(tab.url, 'pob2://pobbin/example', code, null, false);
+	show();
+	for (const [time, text, deadline] of [[0, '4s', 1000], [1000, '3s', 2000], [2350, '2s', 3000], [3000, '1s', 4000]]) {
+		now = time;
+		if (time) tick();
+		assert.equal(timer.textContent, text);
+		assert.equal(next, deadline);
+		assert.ok(host.isConnected);
+	}
+	now = 4000;
+	tick();
+	assert.equal(host.isConnected, false);
+	assert.equal(next, null);
+	show();
+	dismiss();
+	assert.equal(host.isConnected, false);
+	assert.equal(next, null);
+});
+
+test('the desktop web fallback requires the original page and a complete code', async () => {
+	const { context, tab, opened, reads } = copyFixture();
+	const sender = { frameId: 0, url: tab.url, tab };
+	const message = { type: 'open-web', page: tab.url, code };
+	assert.equal(await context.handleMessage(message, { ...sender, frameId: 1 }), undefined);
+	assert.equal(await context.handleMessage({ ...message, page: tab.url + '-changed' }, sender), undefined);
+	assert.equal(await context.handleMessage({ ...message, code: 'pob2://untrusted/id' }, sender), false);
+	assert.equal(opened.length, 0);
+	assert.equal(await context.handleMessage(message, sender), true);
+	assert.equal(reads(), 0);
+	assert.equal(opened.length, 1);
+	const key = new URL(opened[0].url).hash.slice(1);
+	assert.equal(await context.handleMessage({ type: 'take-build', key },
+		{ frameId: 0, tab: opened[0], url: opened[0].url }), code);
+});
+
+test('the temporary upload page returns only a public ID or failure and verifies its URL before cleanup', async () => {
+	for (const id of ['Ba_RuRYb0Y_', 'bad/id', null]) {
+		const key = 'pob-import-' + crypto.randomUUID();
+		const location = new URL(home + '#' + key);
+		const calls = [];
+		let verify;
+		const runtime = {
+			onMessage: { addListener(fn) { verify = fn; } },
+			async sendMessage(message) {
+				if (message.type === 'take-build') return { payload: code, desktop: true };
+				calls.push(structuredClone(message));
+			}
+		};
+		await vm.runInNewContext(read('destination.js'), {
+			location, AbortSignal, document: { documentElement: { style: {} } },
+			browser: { runtime }, window: { stop() {} },
+			async fetch(url, options) {
+				calls.push(options.body);
+				return Response.json({ id }, { status: id ? 200 : 500 });
+			}
+		});
+		assert.deepEqual(calls, [code, { type: 'desktop-result', key, id: id === 'Ba_RuRYb0Y_' ? id + '0' : null }]);
+		const replies = [];
+		const check = key => verify({ type: 'verify-upload', key }, {}, value => replies.push(value));
+		check('wrong');
+		check(key);
+		location.hash = 'changed';
+		check(key);
+		assert.deepEqual(replies, [true]);
+	}
 });
 
 test('site setup opens once for missing sites, even when install and startup overlap', async () => {
@@ -640,7 +880,10 @@ test('click mappings and tooltips follow settings, including disabled gestures',
 	const { context, press, floating, opened, writes, reads } = copyFixture();
 	let prefs = await context.readPreferences();
 	assert.match(context.buttonTitle(prefs, true), /Shift \+ click - Copy PoB code/);
-	assert.doesNotMatch(context.buttonTitle(prefs, true), /Alt/);
+	assert.match(context.buttonTitle(prefs, true), /Alt \+ click - Open in Desktop PoB/);
+	const storage = context.browser.storage.local;
+	storage.get = async defaults => ({ ...defaults, altAction: 'disabled' });
+	assert.doesNotMatch(context.buttonTitle(await context.readPreferences(), true), /Alt/);
 	await floating({ alt: true });
 	assert.equal(reads(), 0);
 	await floating({ middle: true });

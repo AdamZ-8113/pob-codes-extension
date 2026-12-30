@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PoB Codes",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Open PoE1 and PoE2 builds on pob.codes or copy PoB codes from Mobalytics, Maxroll, Solved Exile, pobb.in and poe.ninja.",
   "homepage_url": "https://pob.codes/",
   "browser_specific_settings": {

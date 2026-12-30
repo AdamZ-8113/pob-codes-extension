@@ -60,14 +60,15 @@ fieldset:disabled, #scale:has(:disabled) { opacity: .48; }
 input:disabled + span { cursor: default; }
 output { float: right; font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 600; }
 input[type=range] { display: block; margin: 13px 0 0; width: 100%; accent-color: var(--gold); cursor: pointer; }
-fieldset:last-child { padding-top: 22px; border-top: 1px solid var(--border); }
-fieldset:last-child legend { float: left; width: 100%; }
+#clicks { padding-top: 22px; border-top: 1px solid var(--border); }
+#clicks legend { float: left; width: 100%; }
 #clicks label:not([hidden]), .command {
 	display: flex; align-items: center; justify-content: space-between; gap: 8px;
 	font-size: 14px; clear: both;
 }
 #clicks label + label, .command + .command { margin-top: 8px; }
-select { width: 54%; padding: 8px; }
+select { width: 56%; padding: 8px; }
+#desktop-help { color: var(--muted); font-size: 14px; margin-top: -12px; }
 select:hover { border-color: #8490a2; }
 select:focus-visible { outline: 2px solid white; }
 aside h2:not(:first-child) { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px; }

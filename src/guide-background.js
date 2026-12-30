@@ -12,7 +12,11 @@ function sameGuide(url, requested) {
 	const actual = new URL(url);
 	const expected = new URL(requested);
 	if (actual.origin !== expected.origin || actual.pathname.replace(/\/$/, '') !== expected.pathname) return false;
-	return actual.hostname !== 'poe.ninja' || actual.searchParams.get('snapshot') === expected.searchParams.get('snapshot');
+	if (actual.hostname !== 'poe.ninja') return true;
+	if (actual.searchParams.get('snapshot') !== expected.searchParams.get('snapshot')) return false;
+	if (actual.searchParams.get('timemachine') !== expected.searchParams.get('timemachine')) return false;
+	return !actual.pathname.includes('/poe1/') ||
+		(actual.searchParams.get('type') ?? 'exp') === (expected.searchParams.get('type') ?? 'exp');
 }
 
 // Solved Exile replaces /b/<id> with the planner path. The original navigation

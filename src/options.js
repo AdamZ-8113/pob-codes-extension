@@ -34,6 +34,8 @@ function preview() {
 	for (const key of Object.keys(gestures)) {
 		fields[key].parentElement.hidden = toolbar && !floating && key !== 'clickAction';
 	}
+	document.getElementById('desktop-help').hidden = !Object.keys(gestures).some(key =>
+		!fields[key].parentElement.hidden && fields[key].value === 'desktop');
 	const title = buttonTitle(clickPreferences(), floating);
 	sample.title = title;
 	document.querySelector('.bar img').title = toolbar ? actions[fields.clickAction.value] : title;

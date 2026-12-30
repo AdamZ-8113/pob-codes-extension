@@ -19,14 +19,15 @@ async function missingSites() {
 const defaults = {
 	placement: 'floating', corner: 'bottom-right', size: 48,
 	clickAction: 'open', shiftAction: 'copy', ctrlAction: 'background',
-	altAction: 'disabled', middleAction: 'background'
+	altAction: 'desktop', middleAction: 'background'
 };
 const gestures = {
 	clickAction: 'Left-click', shiftAction: 'Shift + click', ctrlAction: 'Ctrl / Cmd + click',
 	altAction: 'Alt + click', middleAction: 'Middle-click'
 };
 const actions = {
-	open: 'Open in PoB Codes', background: 'Open in background', copy: 'Copy PoB code', disabled: 'Disabled'
+	open: 'Open in PoB Codes', background: 'Open in background', desktop: 'Open in Desktop PoB',
+	copy: 'Copy PoB code', disabled: 'Disabled'
 };
 
 async function readPreferences() {
@@ -40,7 +41,8 @@ async function readPreferences() {
 function buttonTitle(prefs, floating) {
 	const lines = [];
 	for (const [key, label] of Object.entries(gestures)) {
-		if (prefs[key] !== 'disabled') lines.push(label + ' - ' + actions[prefs[key]]);
+		if (prefs[key] !== 'disabled') lines.push(label + ' - ' + actions[prefs[key]] +
+			(prefs[key] === 'desktop' ? ' (may create a share link)' : ''));
 	}
 	if (floating) lines.push('Right-click - Settings');
 	return lines.join('\n') || 'PoB Codes';

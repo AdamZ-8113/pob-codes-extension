@@ -3,6 +3,7 @@
 	'use strict';
 	const page = location.href;
 	const path = location.pathname;
+	let desktopSource;
 	const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 	const exportLink = /^https:\/\/(?:pob\.codes\/b\/[\w-]+|pobb\.in\/(?:~[\w-]+\/)?[\w-]+|poe\.ninja\/poe[12]\/pob\/[\w-]+|maxroll\.gg\/poe\/pob\/[\w-]+)\/?$/;
 	const maxPath = /^\/(poe2?)\/pob\/([\w-]+)\/?$/;
@@ -33,15 +34,16 @@
 		const [, game, account, name] = character;
 		const scheme = game === 'poe2' ? 'pob2' : 'pob';
 		const prefix = scheme + '://poeninja/overview/code?';
+		const selection = new URLSearchParams(location.search);
 		for (const link of document.querySelectorAll('a[href^="' + prefix + '"]')) {
 			if (!link.href.startsWith(prefix)) continue;
 			const query = link.href.slice(prefix.length);
-			const params = new URLSearchParams(query);
-			if (!params.get('overview') || !params.get('account') || !params.get('name')) continue;
-			// Firefox's isolated world cannot iterate URLSearchParams.keys().
-			if (!query.split('&').every(part => /^(account|name|overview|snapshot)=/.test(part))) continue;
-			if (['account', 'name', 'overview', 'snapshot'].some(key => params.getAll(key).length > 1)) continue;
-			if (params.get('snapshot') !== new URLSearchParams(location.search).get('snapshot')) continue;
+			const params = ninjaExportParams(game, query);
+			if (!params || params.get('snapshot') !== selection.get('snapshot')) continue;
+			// Both games capitalize timeMachine only in the export link.
+			if (params.get('timeMachine') !== selection.get('timemachine')) continue;
+			// PoE1 omits the default experience ladder from the page URL.
+			if (game === 'poe1' && (params.get('type') ?? 'exp') !== (selection.get('type') ?? 'exp')) continue;
 			try {
 				// The native link may encode non-ASCII names a second time.
 				if (decodeURIComponent(params.get('account')) !== decodeURIComponent(account) ||
@@ -64,6 +66,7 @@
 		const code = (await response.text()).trim();
 		if (location.href !== page) throw Error('The page changed. Click again on the desired build.');
 		if (!looksLikeCode(code)) throw Error('poe.ninja did not return a PoB code. Try Copy PoB code on the character page.');
+		desktopSource = value;
 		return code;
 	}
 
@@ -97,7 +100,10 @@
 		});
 		if (response.ok) {
 			const raw = (await response.text()).trim();
-			if (looksLikeCode(raw)) return raw;
+			if (looksLikeCode(raw)) {
+				desktopSource = 'https://maxroll.gg/' + game + '/pob/' + id;
+				return raw;
+			}
 		}
 		return waitForExport(fields, 'Maxroll did not return a PoB export for this build.');
 	}
@@ -232,12 +238,13 @@
 
 	// Never forward arbitrary input values or unrecognized links.
 	async function validate(value) {
-		if (value && exportLink.test(value)) return value.replace(/\/$/, '');
+		if (value && exportLink.test(value)) return { payload: value.replace(/\/$/, '') };
 		return validateBuildCode(value);
 	}
 
 	try {
-		return { page, payload: await validate(await readBuild()) };
+		const result = await validate(await readBuild());
+		return { page, ...result, desktopSource };
 	} catch (error) {
 		return { page, error: error.message };
 	}

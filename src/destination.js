@@ -3,14 +3,22 @@
 (async () => {
 	'use strict';
 	const key = location.hash.slice(1);
+	const address = location.href;
 	if (!/^pob-import-[a-f0-9-]{36}$/.test(key)) return;
 	const root = document.documentElement;
 	root.style.visibility = 'hidden';
+	let desktop = false;
 	try {
-		const payload = await browser.runtime.sendMessage({ type: 'take-build', key });
+		const job = await browser.runtime.sendMessage({ type: 'take-build', key });
 		window.stop();
-		history.replaceState(null, '', '/');
-		if (!payload) throw Error('This temporary import link has expired.');
+		desktop = job?.desktop === true;
+		if (desktop) {
+			browser.runtime.onMessage.addListener((message, sender, respond) => {
+				if (message?.type === 'verify-upload' && message.key === key && location.href === address) respond(true);
+			});
+		} else history.replaceState(null, '', '/');
+		if (!job) throw Error('This temporary import link has expired.');
+		const payload = typeof job === 'string' ? job : job.payload;
 		document.title = 'Opening build - PoB Codes';
 		const response = await fetch('https://api.pob.codes/pob', {
 			method: 'POST',
@@ -18,7 +26,7 @@
 			body: payload,
 			credentials: 'omit',
 			redirect: 'error',
-			signal: AbortSignal.timeout(30000)
+			signal: AbortSignal.timeout(desktop ? 25000 : 30000)
 		});
 		const result = await response.json().catch(() => null);
 		if (!response.ok || typeof result?.id !== 'string' || !/^[\w-]{1,128}$/.test(result.id)) {
@@ -26,8 +34,16 @@
 		}
 		// Match the viewer's publicBuildId spelling for 11/20-character IDs.
 		const id = /^(?:[\w-]{10}|[\w-]{19})_$/.test(result.id) ? result.id + '0' : result.id;
+		if (desktop) {
+			await browser.runtime.sendMessage({ type: 'desktop-result', key, id });
+			return;
+		}
 		location.replace('https://pob.codes/b/' + id);
 	} catch (error) {
+		if (desktop) {
+			await browser.runtime.sendMessage({ type: 'desktop-result', key, id: null }).catch(() => {});
+			return;
+		}
 		const body = document.createElement('body');
 		body.style.cssText = 'max-width:36rem;margin:15vh auto;padding:24px;font:16px/1.6 system-ui;background:#14151a;color:#f5f5f5';
 		const heading = document.createElement('h2');

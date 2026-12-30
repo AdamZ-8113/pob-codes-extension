@@ -24,6 +24,12 @@ When you choose to open a build, the extension opens any existing PoB Codes buil
 
 A build can include character names, guide author usernames, equipment, skills, passive choices, notes and the source URL. **Anyone with the resulting link may be able to view the build.** Only import content you are comfortable sharing.
 
+## Desktop PoB
+
+When you choose **Open in Desktop PoB**, the extension checks the export to identify the game. It can fetch a linked export as described above. It sends a supported build reference to the application registered for `pob://` or `pob2://`. The reference can include a site name, build ID or poe.ninja character and snapshot details. The desktop application may contact that site to load the build.
+
+When no compatible link is available, the extension uses a temporary background tab to send the build to pob.codes and create a shareable page. It closes the upload tab and opens the desktop link from the original page using the resulting build ID. Declining a browser prompt to open the application does not undo that upload. The notification on the original page holds the code in memory so you can copy it until you dismiss the notification or it closes automatically after four seconds.
+
 ## Storage
 
 The extension holds a pending button import in memory until the destination takes it or the 30-second handoff expires. If your browser requires another click to copy, the extension offers the code for up to 30 seconds on the original page. A submitted URL can wait up to 90 seconds for the temporary tab to return a build. The extension does not keep a build history, read the clipboard, or include analytics. The PoB Codes service handles storage of imported builds separately from the extension.

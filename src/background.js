@@ -155,15 +155,34 @@ function handleMessage(message, sender) {
 			}).then(([frame]) => frame?.result);
 		}
 		if (message?.type === 'options') return browser.runtime.openOptionsPage();
+		if (message?.type === 'open-web' && message.page === sender.url) {
+			// Use the exact export behind the desktop link, even if the planner
+			// has changed since the first click.
+			return validateBuildCode(message.code).then(({ payload }) => openBuild(sender.tab, payload, 'open'))
+				.then(() => true, () => false);
+		}
 		if (message?.type === 'open-build') return activateButton(sender.tab, message);
 		return;
 	}
-	if (message?.type !== 'take-build' || sender.url !== home + '#' + message.key) return;
+	if (!['take-build', 'desktop-result'].includes(message?.type) || sender.url !== home + '#' + message.key) return;
 	const job = pending.get(message.key);
 	if (!job) return;
 	return job.tab.then(tab => {
-		if (sender.tab?.id !== tab.id || !pending.delete(message.key)) return;
-		return job.payload;
+		if (sender.tab.id !== tab.id || pending.get(message.key) !== job) return;
+		if (message.type === 'desktop-result') {
+			if (!job.finish || job.payload) return;
+			pending.delete(message.key);
+			job.finish(typeof message.id === 'string' && /^[\w-]{1,128}$/.test(message.id) ? message.id : null);
+			return true;
+		}
+		if (!job.payload) return;
+		const payload = job.payload;
+		if (!job.finish) {
+			pending.delete(message.key);
+			return payload;
+		}
+		job.payload = null;
+		return { payload, desktop: true };
 	});
 }
 
@@ -175,22 +194,56 @@ browser.runtime.onMessage.addListener((message, sender, respond) => {
 	return true;
 });
 
-async function openBuild(tab, payload, background) {
-	const options = { active: tab.active && !background, openerTabId: tab.id, index: tab.index + 1, windowId: tab.windowId };
-	if (home === 'https://pob.codes/' && /^https:\/\/pob\.codes\/b\/[\w-]+$/.test(payload)) {
+async function closeUploadTab(id, key) {
+	// Never close a tab that has navigated away, even to another page on pob.codes.
+	const current = await browser.tabs.get(id).catch(() => null);
+	if (!current) return;
+	const url = current.pendingUrl || current.url;
+	if (url) {
+		if (url !== home + '#' + key) return;
+	} else {
+		// Chrome can hide the URL for a content-script-only origin.
+		const verified = await browser.tabs.sendMessage(id, { type: 'verify-upload', key }, { frameId: 0 }).catch(() => false);
+		if (verified !== true) return;
+	}
+	await browser.tabs.remove(id).catch(() => {});
+}
+
+async function openBuild(tab, payload, action) {
+	const desktop = action === 'desktop';
+	const options = { active: tab.active && action === 'open', openerTabId: tab.id, index: tab.index + 1, windowId: tab.windowId };
+	if (!desktop && home === 'https://pob.codes/' && /^https:\/\/pob\.codes\/b\/[\w-]+$/.test(payload)) {
 		return browser.tabs.create({ ...options, url: payload });
 	}
 	// Without the homepage receiver the temporary fragment would never be consumed.
 	await requireSiteAccess(viewerOrigins[0]);
 	const key = 'pob-import-' + crypto.randomUUID();
-	const destination = browser.tabs.create({ ...options, url: home + '#' + key });
-	pending.set(key, { tab: destination, payload });
-	setTimeout(() => pending.delete(key), 30000);
-	try {
-		return await destination;
-	} catch (error) {
+	const url = home + '#' + key;
+	const job = { tab: browser.tabs.create({ ...options, url }), payload };
+	const result = desktop && new Promise(resolve => { job.finish = resolve; });
+	pending.set(key, job);
+	const timer = setTimeout(() => {
 		pending.delete(key);
-		throw error;
+		job.finish?.(null);
+	}, 30000);
+	let destination;
+	const removed = id => {
+		if (id === destination.id || id === tab.id) job.finish(null);
+	};
+	try {
+		destination = await job.tab;
+		if (!desktop) return destination;
+		browser.tabs.onRemoved.addListener(removed);
+		return await result;
+	} finally {
+		if (desktop || !destination) {
+			clearTimeout(timer);
+			pending.delete(key);
+		}
+		if (desktop && destination) {
+			browser.tabs.onRemoved.removeListener(removed);
+			await closeUploadTab(destination.id, key);
+		}
 	}
 }
 
@@ -221,6 +274,36 @@ async function linkedCode(link) {
 		return await validateBuildCode((await response.text()).trim());
 	} catch {
 		throw Error('Could not read the linked PoB code. Open the build link and try again.');
+	}
+}
+
+// PoB's desktop handlers accept site identifiers, not arbitrary URLs or XML.
+// Only reuse an export when its game matches the validated build.
+function desktopUri(source, game) {
+	if (game !== 'poe1' && game !== 'poe2') return;
+	const url = new URL(source);
+	if (url.protocol !== 'https:' || url.port || url.username || url.password) return;
+	const scheme = game === 'poe2' ? 'pob2://' : 'pob://';
+	const path = url.pathname;
+	if (url.hostname === 'pobb.in') {
+		const id = path.match(/^\/(?:~[\w-]+\/)?([\w-]{1,128})\/?$/)?.[1];
+		if (id) return scheme + 'pobbin/' + id;
+	}
+	if (url.hostname === 'pob.codes') {
+		const id = path.match(/^\/b\/([\w-]{1,128})\/?$/)?.[1];
+		if (id) return scheme + 'pobcodes/' + id;
+	}
+	if (url.hostname === 'maxroll.gg') {
+		const match = path.match(/^\/(poe2?)\/pob\/([\w-]{1,128})\/?$/);
+		if (match && (match[1] === 'poe2') === (game === 'poe2')) return scheme + 'maxroll/' + match[2];
+	}
+	if (url.hostname === 'poe.ninja') {
+		const match = path.match(/^\/(poe[12])\/pob\/([\w-]{1,128})\/?$/);
+		if (match?.[1] === game) return scheme + 'poeninja/' + match[2];
+		// source.js has matched these fields to the current character and snapshot.
+		if (path === '/' + game + '/pob/raw/overview/code' && ninjaExportParams(game, url.search.slice(1))) {
+			return scheme + 'poeninja/overview/code' + url.search;
+		}
 	}
 }
 
@@ -296,25 +379,47 @@ async function activateButton(tab, { shift, ctrl, alt, middle } = {}) {
 }
 
 async function importBuild(tab, action) {
-	if (!['open', 'background', 'copy'].includes(action) || !buildPage(tab?.url) || working.has(tab.id)) return;
+	if (!['open', 'background', 'copy', 'desktop'].includes(action) || !buildPage(tab?.url) || working.has(tab.id)) return;
 	working.add(tab.id);
 	const target = { tabId: tab.id };
 	try {
 		const url = new URL(tab.url);
 		const files = sourceFiles(url);
 		const [frame] = await browser.scripting.executeScript({ target, files });
-		const { payload, error, page } = frame.result || {};
+		const { payload, error, page, game, desktopSource } = frame.result || {};
 		if (error) throw Error(error);
 		const current = await browser.tabs.get(tab.id);
 		if (!payload || page !== tab.url || current.url !== page) throw Error('The build changed. Wait for it to load and click again.');
-		if (action === 'copy') {
-			const code = payload.startsWith('https://') ? await linkedCode(payload) : payload;
+		if (action === 'copy' || action === 'desktop') {
+			const linked = payload.startsWith('https://');
+			const build = linked ? await linkedCode(payload) : { payload, game };
+			const code = build.payload;
+			if (action === 'desktop') {
+				if (!['poe1', 'poe2'].includes(build.game)) throw Error('Could not identify the game for Desktop PoB.');
+				let uri = desktopUri(linked ? payload : desktopSource || page, build.game);
+				let viewer;
+				if (!uri) {
+					const latest = await browser.tabs.get(tab.id);
+					if (!latest.active || latest.url !== page) throw Error('Return to the build and try again.');
+					const id = await openBuild(latest, code, action);
+					if (id) {
+						viewer = home + 'b/' + id;
+						// Only public IDs can be resolved by the desktop handlers.
+						uri = desktopUri(viewer, build.game);
+					}
+				}
+				const source = await browser.tabs.get(tab.id);
+				if (source.url !== page || (source.pendingUrl && source.pendingUrl !== page)) return;
+				const args = [page, uri || null, code, viewer || null, source.active];
+				await browser.scripting.executeScript({ target, func: launchDesktop, args });
+				return;
+			}
 			const [result] = await browser.scripting.executeScript({ target, func: copyCode, args: [page, code] });
 			if (result?.result === 'confirm') return;
 			if (!result?.result) throw Error('Could not copy the PoB code. Keep this tab active and retry, or allow clipboard access in PoB Codes settings.');
 			await browser.scripting.executeScript({ target, func: reportResult, args: ['PoB code copied', true] });
 		} else {
-			await openBuild(current, payload, action === 'background');
+			await openBuild(current, payload, action);
 		}
 	} catch (error) {
 		await browser.scripting.executeScript({ target, func: reportResult, args: [error.message] }).catch(() => {});

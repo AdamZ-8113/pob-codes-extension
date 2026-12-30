@@ -8,15 +8,15 @@ Open Path of Exile builds on [pob.codes](https://pob.codes/) directly from a bui
 
 [Install for Firefox](https://addons.mozilla.org/en-US/firefox/addon/pob-codes/) or [install for Chrome](https://chromewebstore.google.com/detail/pob-codes/jkcchjcpcldfhjfacjnggiicpjjpccpe) on desktop.
 
-### Try the 1.4.0 pre-release
+### Try a pre-release
 
-Use the browser downloads below or find them under **Assets** on the [1.4.0 release page](https://github.com/AdamZ-8113/pob-codes-extension/releases/tag/v1.4.0). Skip the **Source code** archives. No build tools are needed.
+Choose a version on the [GitHub releases page](https://github.com/AdamZ-8113/pob-codes-extension/releases). Under **Assets**, download the ZIP for your browser. Skip the **Source code** archives. No build tools are needed.
 
 If you already use PoB Codes, temporarily disable the store version while testing.
 
 #### Chrome 148 or newer
 
-1. [Download the Chrome ZIP](https://github.com/AdamZ-8113/pob-codes-extension/releases/download/v1.4.0/PoB-Codes-Chrome-1.4.0.zip) and extract it into a folder you can keep.
+1. Extract the `PoB-Codes-Chrome` ZIP into a folder you can keep.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the extracted folder containing `manifest.json`.
 
@@ -24,7 +24,7 @@ Chrome keeps the extension installed across restarts. To update it manually, rep
 
 #### Firefox 140 or newer
 
-1. [Download the Firefox ZIP](https://github.com/AdamZ-8113/pob-codes-extension/releases/download/v1.4.0/PoB-Codes-Firefox-1.4.0.zip) and leave it zipped.
+1. Leave the `PoB-Codes-Firefox` ZIP compressed.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on** and select the ZIP.
 
@@ -53,16 +53,26 @@ If the button is missing, open PoB Codes settings from your browser's extensions
 
 Keep the build tab active until you see **PoB code copied**. If the browser needs another click, choose **Copy PoB code** on the page. You can allow clipboard writes in settings to skip that step and remove access at any time.
 
+## Open in Desktop PoB
+
+In 1.5.0, **Alt-click** the floating icon or Firefox address bar icon to open the build in your registered desktop app. Your browser may ask you to confirm. The extension chooses `pob://` for PoE1 or `pob2://` for PoE2 from the exported build.
+
+Desktop PoB uses a supported existing link when possible. Otherwise the extension creates a **shareable build on pob.codes** in a temporary background tab, then closes that tab before launching the app. To keep a conversion local, use **Copy PoB code** instead.
+
+The notification on the original page counts down for four seconds. During that time you can retry, open the build on the web or copy the code. If you miss it, Alt-click again.
+
+If you saved click settings in 1.4.0, your Alt-click may still be **Disabled**. Choose **Open in Desktop PoB** under **Click actions** to enable it.
+
 ## Clicks and keyboard shortcuts
 
-Right-click the floating icon to open settings. Under **Click actions**, you can change each gesture to open a build, open it in the background, copy its code or do nothing. Hover over the icon to see its current actions.
+Right-click the floating icon to open settings. Under **Click actions**, you can change each gesture to open a build on the web, in the background or in Desktop PoB, copy its code or do nothing. Hover over the icon to see its current actions.
 
 | Gesture | Default action |
 | --- | --- |
 | Left-click | Open in PoB Codes |
 | Shift + click | Copy PoB code |
 | Ctrl or Cmd + click | Open in background |
-| Alt + click | Disabled |
+| Alt + click | Open in Desktop PoB |
 | Middle-click | Open in background |
 
 The Chrome toolbar icon uses the left-click setting. The floating icon and Firefox address bar icon support all five gestures. If you previously chose to open builds in the background, left-click keeps that preference.

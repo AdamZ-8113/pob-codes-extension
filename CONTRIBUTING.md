@@ -1,5 +1,7 @@
 # Contributing to PoB Codes
 
+For manual GitHub releases and store submissions, see the [release guide](https://github.com/AdamZ-8113/pob-codes-extension/blob/main/RELEASING.md).
+
 ## Package the extension
 
 Use Python 3.10+ and Node.js 22+. The reference build uses Python 3.14.2 and Node.js 24.22.2. Both use only their standard libraries.
@@ -8,15 +10,15 @@ Use Python 3.10+ and Node.js 22+. The reference build uses Python 3.14.2 and Nod
 2. Open a terminal in the folder containing `package.py`.
 3. Run `python package.py`. If your system uses `python3`, run `python3 package.py` instead.
 
-The command creates `PoB-Codes-Firefox-1.4.0.zip`, `PoB-Codes-Chrome-1.4.0.zip`, `Chrome-unpacked-1.4.0/` and `PoB-Codes-Firefox-Source-1.4.0.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
+The command creates `PoB-Codes-Firefox-1.5.0.zip`, `PoB-Codes-Chrome-1.5.0.zip`, `Chrome-unpacked-1.5.0/` and `PoB-Codes-Firefox-Source-1.5.0.zip` in `dist/`. Follow the [installation steps](README.md#installation) for your browser. The version comes from [manifest.json](src/manifest.json).
 
 Packaging works offline with the checked-in lookup tables. A separate Path of Building checkout is only needed to [refresh the game data](data/README.md).
 
 ### Local button and URL tests
 
 Run `python package.py --local --test` for separate **PoB Codes (Local)** packages.
-Load the unpacked `dist/PoB-Codes-Chrome-1.4.0-local/` folder in Chrome or the
-`dist/PoB-Codes-Firefox-1.4.0-local.zip` temporary add-on in Firefox.
+Load the unpacked `dist/PoB-Codes-Chrome-1.5.0-local/` folder in Chrome or the
+`dist/PoB-Codes-Firefox-1.5.0-local.zip` temporary add-on in Firefox.
 Disable the store copy while testing so the two buttons do not overlap.
 Refresh `http://localhost:3000/`, paste a supported public build URL and click
 **Open Build** or press Enter. The extension opens the requested build in a
@@ -51,12 +53,15 @@ For button or permission changes, test an upgrade in an isolated profile in each
 
 Check Shift + click by pasting into an empty field. Test denying, granting and removing clipboard write access, and confirm a failed copy never opens a share tab. Remap the clicks, check the tooltip and reset the button settings. Verify both browser commands and the shortcut manager independently of the button settings.
 
+Check upgrades from 1.4.0 with a saved Alt action and with untouched defaults. Test Alt + click with PoE1 and PoE2 links, then with a converted build. Direct links should skip the share API. For conversions, verify the upload tab stays in the background and closes before the prompt. Cancel the prompt and check retry, web and copy on the original page. Opening the new share on the web should reuse the uploaded ID. The local package offers the local viewer for newly hosted builds because the desktop handlers only resolve public IDs. Test public ID routing with the store build and a test protocol handler in an isolated profile.
+
 ## Source files
 
+- [desktop.js](src/desktop.js) handles the external app link and retry, web and copy controls. The background script injects it on the original build page for both direct links and newly shared builds.
 - [preferences.js](src/preferences.js) defines click actions, defaults, tooltips and compatibility with older settings. [options.js](src/options.js) manages the settings page, browser shortcuts and optional clipboard access.
 - [background.js](src/background.js) handles supported URLs, button placement, copying codes and the handoff to the new tab. [validate.js](src/validate.js) checks both extracted and linked codes and is bundled into the reader and background scripts.
 - [guide-form.js](src/guide-form.js) checks the submitted URL and user interaction. [guide-background.js](src/guide-background.js) manages the temporary tab and runs the same converters as the button.
 - [chrome-worker.js](src/chrome-worker.js) loads the shared scripts in Chrome and reads the Maxroll profile when the original page script is gone. Chrome 148 provides the shared browser API namespace. The PNG toolbar icons in [src/icons](src/icons) are sized copies of the project logo.
 - [source.js](src/source.js) reads and validates the export. [poe2.js](src/poe2.js) and [maxroll.js](src/maxroll.js) handle planner conversions.
-- [destination.js](src/destination.js) imports the payload and navigates to the resulting build.
+- [destination.js](src/destination.js) imports the payload, then navigates to the web build or returns the share ID for a desktop launch.
 - [package.py](package.py) assembles the converter scripts with the [game data](data/README.md) and packages the extension.
